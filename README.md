@@ -8,7 +8,6 @@
 
 - **Project name:** EO4Resilience - EO-based biodiversity indicators assessing forest resilience
 - **Customer:** European Space Agency (ESA)
-- **ESA Contract:** 4000146103/24/I-DT-bgh
 - **ESA Subject:** CfP/5-50046/24/I-DT-bgh
 - **Programme:** Sentinel Users Preparation (SUP) initiative
 - **Budget Line:** E/E115-F2 - FutureEO-1 Segment 2 - Block 4 - Earth Science for Society
