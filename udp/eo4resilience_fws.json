@@ -1,0 +1,1292 @@
+{
+  "id": "eo4resilience_fws",
+  "summary": "EO4Resilience FWS",
+  "description": "SAR L-band VH fractional water saturation with optional Local Incidence Angle (LIA) masking.",
+  "parameters": [
+    {
+      "name": "spatial_extent",
+      "description": "AOI as EPSG:4326 GeoJSON Polygon; used for SAR, DEM and P5/P95",
+      "schema": {
+        "type": "object",
+        "subtype": "geojson",
+        "required": [
+          "type",
+          "coordinates"
+        ],
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "Polygon"
+            ]
+          },
+          "coordinates": {
+            "type": "array"
+          }
+        }
+      }
+    },
+    {
+      "name": "temporal_extent",
+      "description": "SAR observation period [start, end]",
+      "schema": {
+        "type": "array",
+        "subtype": "temporal-interval",
+        "minItems": 2,
+        "maxItems": 2,
+        "items": {
+          "type": "string",
+          "format": "date"
+        }
+      }
+    },
+    {
+      "name": "apply_lia_mask",
+      "description": "Apply Local Incidence Angle (LIA) masking.",
+      "schema": {
+        "type": "boolean"
+      },
+      "optional": true,
+      "default": false
+    },
+    {
+      "name": "incidence_angle",
+      "description": "SAR incidence angle (degrees), formerly view:incidence_angle",
+      "schema": {
+        "type": "number"
+      }
+    },
+    {
+      "name": "los_azimuth",
+      "description": "SAR look azimuth (degrees), formerly view:azimuth",
+      "schema": {
+        "type": "number"
+      }
+    },
+    {
+      "name": "dem_crs",
+      "description": "CRS of resampled DEM x/y coordinates (e.g. EPSG:32632)",
+      "schema": {
+        "type": "string"
+      }
+    }
+  ],
+  "process_graph": {
+    "loadstac1": {
+      "process_id": "load_stac",
+      "arguments": {
+        "bands": [
+          "VH"
+        ],
+        "featureflags": {
+          "retain_nodata_tiles": true
+        },
+        "properties": {
+          "instruments": {
+            "process_graph": {
+              "eq1": {
+                "process_id": "eq",
+                "arguments": {
+                  "x": {
+                    "from_parameter": "value"
+                  },
+                  "y": [
+                    "SAR"
+                  ]
+                },
+                "result": true
+              }
+            }
+          }
+        },
+        "spatial_extent": {
+          "from_parameter": "spatial_extent"
+        },
+        "temporal_extent": {
+          "from_parameter": "temporal_extent"
+        },
+        "url": "https://eoresults.esa.int/stac/collections/eo4resilience_01"
+      }
+    },
+    "apply1": {
+      "process_id": "apply",
+      "arguments": {
+        "data": {
+          "from_node": "loadstac1"
+        },
+        "process": {
+          "process_graph": {
+            "gt1": {
+              "process_id": "gt",
+              "arguments": {
+                "x": {
+                  "from_parameter": "x"
+                },
+                "y": 0
+              }
+            },
+            "if1": {
+              "process_id": "if",
+              "arguments": {
+                "accept": {
+                  "from_parameter": "x"
+                },
+                "reject": 1e-06,
+                "value": {
+                  "from_node": "gt1"
+                }
+              }
+            },
+            "log1": {
+              "process_id": "log",
+              "arguments": {
+                "base": 10,
+                "x": {
+                  "from_node": "if1"
+                }
+              }
+            },
+            "multiply1": {
+              "process_id": "multiply",
+              "arguments": {
+                "x": 10,
+                "y": {
+                  "from_node": "log1"
+                }
+              },
+              "result": true
+            }
+          }
+        }
+      }
+    },
+    "reducedimension1": {
+      "process_id": "reduce_dimension",
+      "arguments": {
+        "data": {
+          "from_node": "loadstac1"
+        },
+        "dimension": "t",
+        "reducer": {
+          "process_graph": {
+            "min1": {
+              "process_id": "min",
+              "arguments": {
+                "data": {
+                  "from_parameter": "data"
+                }
+              },
+              "result": true
+            }
+          }
+        }
+      }
+    },
+    "loadcollection1": {
+      "process_id": "load_collection",
+      "arguments": {
+        "id": "COPERNICUS_30",
+        "spatial_extent": {
+          "from_parameter": "spatial_extent"
+        },
+        "temporal_extent": null
+      }
+    },
+    "reducedimension2": {
+      "process_id": "reduce_dimension",
+      "arguments": {
+        "data": {
+          "from_node": "loadcollection1"
+        },
+        "dimension": "t",
+        "reducer": {
+          "process_graph": {
+            "min2": {
+              "process_id": "min",
+              "arguments": {
+                "data": {
+                  "from_parameter": "data"
+                }
+              },
+              "result": true
+            }
+          }
+        }
+      }
+    },
+    "loadstac2": {
+      "process_id": "load_stac",
+      "arguments": {
+        "spatial_extent": {
+          "from_parameter": "spatial_extent"
+        },
+        "url": "https://raw.githubusercontent.com/sarmap-SA/EO4Resilience/main/stac/egm2008.json"
+      }
+    },
+    "resamplecubespatial1": {
+      "process_id": "resample_cube_spatial",
+      "arguments": {
+        "data": {
+          "from_node": "loadstac2"
+        },
+        "method": "bilinear",
+        "target": {
+          "from_node": "loadcollection1"
+        }
+      }
+    },
+    "reducedimension3": {
+      "process_id": "reduce_dimension",
+      "arguments": {
+        "data": {
+          "from_node": "resamplecubespatial1"
+        },
+        "dimension": "t",
+        "reducer": {
+          "process_graph": {
+            "min3": {
+              "process_id": "min",
+              "arguments": {
+                "data": {
+                  "from_parameter": "data"
+                }
+              },
+              "result": true
+            }
+          }
+        }
+      }
+    },
+    "mergecubes1": {
+      "process_id": "merge_cubes",
+      "arguments": {
+        "cube1": {
+          "from_node": "reducedimension2"
+        },
+        "cube2": {
+          "from_node": "reducedimension3"
+        },
+        "overlap_resolver": {
+          "process_graph": {
+            "add1": {
+              "process_id": "add",
+              "arguments": {
+                "x": {
+                  "from_parameter": "x"
+                },
+                "y": {
+                  "from_parameter": "y"
+                }
+              },
+              "result": true
+            }
+          }
+        }
+      }
+    },
+    "renamelabels1": {
+      "process_id": "rename_labels",
+      "arguments": {
+        "data": {
+          "from_node": "mergecubes1"
+        },
+        "dimension": "bands",
+        "target": [
+          "ellipsoidal_height"
+        ]
+      }
+    },
+    "resamplecubespatial2": {
+      "process_id": "resample_cube_spatial",
+      "arguments": {
+        "data": {
+          "from_node": "renamelabels1"
+        },
+        "method": "cubicspline",
+        "target": {
+          "from_node": "loadstac1"
+        }
+      }
+    },
+    "applyneighborhood1": {
+      "process_id": "apply_neighborhood",
+      "arguments": {
+        "data": {
+          "from_node": "resamplecubespatial2"
+        },
+        "overlap": [
+          {
+            "dimension": "x",
+            "value": 4,
+            "unit": "px"
+          },
+          {
+            "dimension": "y",
+            "value": 4,
+            "unit": "px"
+          }
+        ],
+        "process": {
+          "process_graph": {
+            "runudf1": {
+              "process_id": "run_udf",
+              "arguments": {
+                "context": {
+                  "incidence_angle": {
+                    "from_parameter": "incidence_angle"
+                  },
+                  "los_azimuth": {
+                    "from_parameter": "los_azimuth"
+                  },
+                  "crs": {
+                    "from_parameter": "dem_crs"
+                  }
+                },
+                "data": {
+                  "from_parameter": "data"
+                },
+                "runtime": "Python",
+                "udf": "\"\"\"\nApproximate Local Incidence Angle (LIA) datacube \ngeneration for openEO/CDSE.\n\nInputs:\n    - SAR geometry incidence angle\n    - SAR geometry LOS azimuth\n    - Ellipsoidal COP GLO-30 DEM\n    - imgery crs\n\nOutput: single band datacube containing the LIA\n\"\"\"\nimport numpy as np\nimport xarray as xr\nfrom pyproj import CRS, Proj\nfrom openeo.udf import XarrayDataCube\n\n\ndef horn_gradients(\n    z, \n    dx, \n    dy\n):\n    # --------------------------------------------------\n    # 3x3 Horn terrain gradient.\n    # z is ordered as (y, x).\n    # \n    # dx can be a scalar or a (rows, 1) array.\n    # dy is a scalar in metres.\n    # \n    # Derivatives follow increasing array column/row\n    # directions. Map-axis signs are corrected later.\n    # --------------------------------------------------\n\n    zp = np.pad(\n        z, \n        pad_width=1, \n        mode=\"edge\"\n    )\n\n    z1 = zp[:-2, :-2]\n    z2 = zp[:-2, 1:-1]\n    z3 = zp[:-2, 2:]\n\n    z4 = zp[1:-1, :-2]\n    z6 = zp[1:-1, 2:]\n\n    z7 = zp[2:, :-2]\n    z8 = zp[2:, 1:-1]\n    z9 = zp[2:, 2:]\n\n    dz_dx_array = (\n        (z3 + 2.0 * z6 + z9)\n        - (z1 + 2.0 * z4 + z7)\n    ) / (8.0 * dx)\n\n    dz_dy_array = (\n        (z7 + 2.0 * z8 + z9)\n        - (z1 + 2.0 * z2 + z3)\n    ) / (8.0 * dy)\n\n    return dz_dx_array, dz_dy_array\n\n\ndef get_pixel_spacing(\n    x, \n    y, \n    crs_input\n):\n    # --------------------------------------------------\n    # Return pixel spacing in metres.\n    # \n    # Geographic CRS:\n    #     WGS84 longitude/latitude only (EPSG:4326),\n    #     with row-dependent dx.\n    # \n    # Projected CRS:\n    #     Supports conventional east/north projected\n    #     coordinates with locally small scale distortion.\n    # \n    # The returned spacing values are positive.\n    # --------------------------------------------------\n\n    crs = CRS.from_user_input(crs_input)\n\n    if len(x) < 2 or len(y) < 2:\n        raise ValueError(\"DEM chunk too small.\")\n\n    x_diff = np.diff(x)\n    y_diff = np.diff(y)\n\n    if not np.all(np.isfinite(x_diff)):\n        raise ValueError(\"Invalid x coordinates.\")\n\n    if not np.all(np.isfinite(y_diff)):\n        raise ValueError(\"Invalid y coordinates.\")\n\n    if not (\n        np.all(x_diff > 0) or np.all(x_diff < 0)\n    ):\n        raise ValueError(\"x coordinates are not monotonic.\")\n\n    if not (\n        np.all(y_diff > 0) or np.all(y_diff < 0)\n    ):\n        raise ValueError(\"y coordinates are not monotonic.\")\n\n    dx_native = float(np.median(np.abs(x_diff)))\n    dy_native = float(np.median(np.abs(y_diff)))\n\n    if dx_native <= 0 or dy_native <= 0:\n        raise ValueError(\n            \"Invalid pixel spacing: dx={}, dy={}\".format(\n                dx_native, dy_native\n            )\n        )\n\n    # --------------------------------------------------\n    # Geographic WGS84: degrees -> metres\n    # --------------------------------------------------\n\n    if crs.is_geographic:\n\n        # The coordinate formulas below explicitly assume\n        # x = longitude and y = latitude in degrees.\n\n        if crs.to_epsg() != 4326:\n            raise ValueError(\n                \"Geographic CRS not supported: {}. \"\n                \"Expected EPSG:4326.\".format(crs_input)\n            )\n\n        if np.any(np.abs(y) >= 90.0):\n            raise ValueError(\"Invalid latitude values.\")\n\n        lat = np.deg2rad(y)\n\n        dlon = np.deg2rad(dx_native)\n        dlat = np.deg2rad(dy_native)\n\n        a = 6378137.0\n        e2 = 6.6943799901413165e-3\n\n        sin_lat = np.sin(lat)\n        w = 1.0 - e2 * sin_lat**2\n\n        N = a / np.sqrt(w)\n\n        M = a * (1.0 - e2) / (w**1.5)\n\n        dx = (\n            N * np.cos(lat) * dlon\n        )[:, np.newaxis]\n\n        dy_rows = M * dlat\n\n        dy = dy_rows[:, np.newaxis]\n\n        if np.any(dx <= 0) or np.any(dy <= 0):\n            raise ValueError(\n                \"Invalid geographic pixel spacing.\"\n            )\n\n        return dx, dy\n\n    # --------------------------------------------------\n    # Projected CRS: linear units -> metres\n    # --------------------------------------------------\n\n    if crs.is_projected:\n\n        axes = crs.axis_info\n\n        if len(axes) < 2:\n            raise ValueError(\n                \"Projected CRS has insufficient axis metadata.\"\n            )\n\n        # Horn + LOS projection assumes that x and y\n        # correspond approximately to East and North.\n\n        directions = [\n            axis.direction.lower()\n            for axis in axes[:2]\n        ]\n\n        if directions[0] not in (\"east\", \"west\"):\n            raise ValueError(\n                \"Unsupported projected x-axis direction: {}\"\n                .format(directions[0])\n            )\n\n        if directions[1] not in (\"north\", \"south\"):\n            raise ValueError(\n                \"Unsupported projected y-axis direction: {}\"\n                .format(directions[1])\n            )\n\n        fx = axes[0].unit_conversion_factor\n        fy = axes[1].unit_conversion_factor\n\n        if fx is None or fy is None:\n            raise ValueError(\n                \"Missing projected CRS unit conversion.\"\n            )\n\n        dx = dx_native * float(fx)\n        dy = dy_native * float(fy)\n\n        try:\n            proj = Proj(crs)\n            from pyproj import Transformer\n\n            transformer = Transformer.from_crs(\n                crs,\n                CRS.from_epsg(4326),\n                always_xy=True\n            )\n\n            lon, lat = transformer.transform(\n                float(np.mean(x)),\n                float(np.mean(y))\n            )\n\n            factors = proj.get_factors(lon, lat)\n\n            max_scale_error = max(\n                abs(factors.meridional_scale - 1.0),\n                abs(factors.parallel_scale - 1.0)\n            )\n\n            if max_scale_error > 0.01:\n                raise ValueError(\n                    \"Projection scale distortion exceeds 1% \"\n                    \"at chunk centre: {:.4%}. \"\n                    \"Use a locally suitable projected CRS \"\n                    \"or geographic EPSG:4326.\"\n                    .format(max_scale_error)\n                )\n\n        except ValueError:\n            raise\n        except Exception as exc:\n            raise ValueError(\n                \"Could not validate projection scale \"\n                \"for {}: {}\".format(crs_input, exc)\n            )\n\n        if dx <= 0 or dy <= 0:\n            raise ValueError(\n                \"Invalid projected pixel spacing.\"\n            )\n\n        return dx, dy\n\n    raise ValueError(\n        \"Unsupported CRS: {}\".format(crs_input)\n    )\n\n\ndef apply_datacube(\n    cube: XarrayDataCube, \n    context: dict\n) -> XarrayDataCube:\n\n    cube = cube.get_array()\n\n    # --------------------------------------------------\n    # SAR geometry and CRS\n    # --------------------------------------------------\n\n    incidence_deg = float(context[\"incidence_angle\"])\n    alos_deg = float(context[\"los_azimuth\"])\n\n    if \"crs\" not in context:\n        raise ValueError(\n            \"Missing 'crs' in UDF context.\"\n        )\n\n    crs_input = context[\"crs\"]\n\n    if not np.isfinite(incidence_deg):\n        raise ValueError(\"Invalid incidence angle.\")\n\n    if not np.isfinite(alos_deg):\n        raise ValueError(\"Invalid LOS azimuth.\")\n\n    sensor_azimuth_deg = alos_deg\n\n    incidence = np.deg2rad(incidence_deg)\n    sensor_azimuth = np.deg2rad(sensor_azimuth_deg)\n\n    # --------------------------------------------------\n    # Extract DEM\n    # --------------------------------------------------\n\n    if \"x\" not in cube.dims or \"y\" not in cube.dims:\n        raise ValueError(\n            \"Expected x/y dimensions, got: {}\".format(\n                cube.dims\n            )\n        )\n\n    dem = cube.squeeze(drop=True)\n\n    if set(dem.dims) != {\"x\", \"y\"}:\n        raise ValueError(\n            \"Expected only x/y after squeezing, got: {}\"\n            .format(dem.dims)\n        )\n\n    dem_yx = dem.transpose(\"y\", \"x\")\n\n    z = dem_yx.values.astype(np.float64)\n\n    x = dem_yx.coords[\"x\"].values.astype(np.float64)\n    y = dem_yx.coords[\"y\"].values.astype(np.float64)\n\n    # --------------------------------------------------\n    # Pixel spacing in metres\n    # --------------------------------------------------\n\n    dx, dy = get_pixel_spacing(\n        x=x,\n        y=y,\n        crs_input=crs_input\n    )\n\n    # --------------------------------------------------\n    # Terrain gradient\n    # --------------------------------------------------\n\n    dz_dx_array, dz_dy_array = horn_gradients(\n        z=z,\n        dx=dx,\n        dy=dy\n    )\n\n    # Correct for actual coordinate convention.\n    # Positive dz_dx = elevation increasing East.\n    # Positive dz_dy = elevation increasing North.\n\n    if x[-1] < x[0]:\n        dz_dx = -dz_dx_array\n    else:\n        dz_dx = dz_dx_array\n\n    if y[-1] < y[0]:\n        dz_dy = -dz_dy_array\n    else:\n        dz_dy = dz_dy_array\n\n    # --------------------------------------------------\n    # Project terrain gradient into range direction\n    # --------------------------------------------------\n\n    # Azimuth convention:\n    # 0 degrees = North\n    # 90 degrees = East\n\n    range_gradient = (\n        dz_dx * np.sin(sensor_azimuth)\n        + dz_dy * np.cos(sensor_azimuth)\n    )\n\n    alpha_range = np.arctan(range_gradient)\n\n    # --------------------------------------------------\n    # Signed projected Local Incidence Angle\n    # --------------------------------------------------\n\n    # Preserve signed LIA definition.\n    lia = np.rad2deg(\n        incidence - alpha_range\n    )\n\n    # Wrap to [-90, +90).\n    lia = ((lia + 90.0) % 180.0) - 90.0\n\n    lia = lia.astype(np.float32)\n\n    lia[~np.isfinite(z)] = np.nan\n\n    # --------------------------------------------------\n    # Build output DataArray\n    # --------------------------------------------------\n\n    lia_da = xr.DataArray(\n        lia,\n        dims=(\"y\", \"x\"),\n        coords={\n            \"y\": dem_yx.coords[\"y\"],\n            \"x\": dem_yx.coords[\"x\"]\n        },\n        name=\"LIA\"\n    )\n\n    # --------------------------------------------------\n    # Restore all original non-spatial dimensions\n    # --------------------------------------------------\n\n    result = lia_da\n\n    for dim in cube.dims:\n\n        if dim in (\"x\", \"y\"):\n            continue\n\n        if cube.sizes[dim] != 1:\n            raise ValueError(\n                \"Expected non-spatial dimension '{}' to \"\n                \"have size 1, got {}\".format(\n                    dim,\n                    cube.sizes[dim]\n                )\n            )\n\n        if dim in cube.coords:\n            coord_value = cube.coords[dim].values[0]\n        elif dim == \"bands\":\n            coord_value = \"LIA\"\n        else:\n            coord_value = 0\n\n        if dim == \"bands\":\n            coord_value = \"LIA\"\n\n        result = result.expand_dims({\n            dim: [coord_value]\n        })\n\n    result = result.transpose(*cube.dims)\n\n    return XarrayDataCube(result)\n"
+              },
+              "result": true
+            }
+          }
+        },
+        "size": [
+          {
+            "dimension": "x",
+            "value": 256,
+            "unit": "px"
+          },
+          {
+            "dimension": "y",
+            "value": 256,
+            "unit": "px"
+          }
+        ]
+      }
+    },
+    "apply2": {
+      "process_id": "apply",
+      "arguments": {
+        "data": {
+          "from_node": "loadstac1"
+        },
+        "process": {
+          "process_graph": {
+            "gt2": {
+              "process_id": "gt",
+              "arguments": {
+                "x": {
+                  "from_parameter": "x"
+                },
+                "y": 0
+              }
+            },
+            "if2": {
+              "process_id": "if",
+              "arguments": {
+                "accept": 1,
+                "reject": 0,
+                "value": {
+                  "from_node": "gt2"
+                }
+              }
+            },
+            "isnan1": {
+              "process_id": "is_nan",
+              "arguments": {
+                "x": {
+                  "from_parameter": "x"
+                }
+              }
+            },
+            "if3": {
+              "process_id": "if",
+              "arguments": {
+                "accept": 0,
+                "reject": {
+                  "from_node": "if2"
+                },
+                "value": {
+                  "from_node": "isnan1"
+                }
+              },
+              "result": true
+            }
+          }
+        }
+      }
+    },
+    "reducedimension4": {
+      "process_id": "reduce_dimension",
+      "arguments": {
+        "data": {
+          "from_node": "apply2"
+        },
+        "dimension": "t",
+        "reducer": {
+          "process_graph": {
+            "max1": {
+              "process_id": "max",
+              "arguments": {
+                "data": {
+                  "from_parameter": "data"
+                }
+              },
+              "result": true
+            }
+          }
+        }
+      }
+    },
+    "apply3": {
+      "process_id": "apply",
+      "arguments": {
+        "data": {
+          "from_node": "reducedimension4"
+        },
+        "process": {
+          "process_graph": {
+            "eq2": {
+              "process_id": "eq",
+              "arguments": {
+                "x": {
+                  "from_parameter": "x"
+                },
+                "y": 0
+              },
+              "result": true
+            }
+          }
+        }
+      }
+    },
+    "mask1": {
+      "process_id": "mask",
+      "arguments": {
+        "data": {
+          "from_node": "applyneighborhood1"
+        },
+        "mask": {
+          "from_node": "apply3"
+        }
+      }
+    },
+    "apply4": {
+      "process_id": "apply",
+      "arguments": {
+        "data": {
+          "from_node": "mask1"
+        },
+        "process": {
+          "process_graph": {
+            "gt3": {
+              "process_id": "gt",
+              "arguments": {
+                "x": {
+                  "from_parameter": "x"
+                },
+                "y": 25.0
+              },
+              "result": true
+            }
+          }
+        }
+      }
+    },
+    "apply5": {
+      "process_id": "apply",
+      "arguments": {
+        "data": {
+          "from_node": "mask1"
+        },
+        "process": {
+          "process_graph": {
+            "lt1": {
+              "process_id": "lt",
+              "arguments": {
+                "x": {
+                  "from_parameter": "x"
+                },
+                "y": 75.0
+              },
+              "result": true
+            }
+          }
+        }
+      }
+    },
+    "mergecubes2": {
+      "process_id": "merge_cubes",
+      "arguments": {
+        "cube1": {
+          "from_node": "apply4"
+        },
+        "cube2": {
+          "from_node": "apply5"
+        },
+        "overlap_resolver": {
+          "process_graph": {
+            "and1": {
+              "process_id": "and",
+              "arguments": {
+                "x": {
+                  "from_parameter": "x"
+                },
+                "y": {
+                  "from_parameter": "y"
+                }
+              },
+              "result": true
+            }
+          }
+        }
+      }
+    },
+    "apply6": {
+      "process_id": "apply",
+      "arguments": {
+        "data": {
+          "from_node": "mergecubes2"
+        },
+        "process": {
+          "process_graph": {
+            "eq3": {
+              "process_id": "eq",
+              "arguments": {
+                "x": {
+                  "from_parameter": "x"
+                },
+                "y": 0
+              },
+              "result": true
+            }
+          }
+        }
+      }
+    },
+    "mask2": {
+      "process_id": "mask",
+      "arguments": {
+        "data": {
+          "from_node": "reducedimension1"
+        },
+        "mask": {
+          "from_node": "apply6"
+        }
+      }
+    },
+    "if4": {
+      "process_id": "if",
+      "arguments": {
+        "accept": {
+          "from_node": "mask2"
+        },
+        "reject": {
+          "from_node": "reducedimension1"
+        },
+        "value": {
+          "from_parameter": "apply_lia_mask"
+        }
+      }
+    },
+    "apply7": {
+      "process_id": "apply",
+      "arguments": {
+        "data": {
+          "from_node": "if4"
+        },
+        "process": {
+          "process_graph": {
+            "isnan2": {
+              "process_id": "is_nan",
+              "arguments": {
+                "x": {
+                  "from_parameter": "x"
+                }
+              },
+              "result": true
+            }
+          }
+        }
+      }
+    },
+    "mask3": {
+      "process_id": "mask",
+      "arguments": {
+        "data": {
+          "from_node": "if4"
+        },
+        "mask": {
+          "from_node": "apply7"
+        }
+      }
+    },
+    "aggregatespatial1": {
+      "process_id": "aggregate_spatial",
+      "arguments": {
+        "data": {
+          "from_node": "mask3"
+        },
+        "geometries": {
+          "from_parameter": "spatial_extent"
+        },
+        "reducer": {
+          "process_graph": {
+            "quantiles1": {
+              "process_id": "quantiles",
+              "arguments": {
+                "data": {
+                  "from_parameter": "data"
+                },
+                "probabilities": [
+                  0.05
+                ]
+              },
+              "result": true
+            }
+          }
+        }
+      }
+    },
+    "vectortoraster1": {
+      "process_id": "vector_to_raster",
+      "arguments": {
+        "data": {
+          "from_node": "aggregatespatial1"
+        },
+        "target": {
+          "from_node": "apply1"
+        }
+      }
+    },
+    "apply8": {
+      "process_id": "apply",
+      "arguments": {
+        "data": {
+          "from_node": "vectortoraster1"
+        },
+        "process": {
+          "process_graph": {
+            "gt4": {
+              "process_id": "gt",
+              "arguments": {
+                "x": {
+                  "from_parameter": "x"
+                },
+                "y": 1e-06
+              }
+            },
+            "if5": {
+              "process_id": "if",
+              "arguments": {
+                "accept": {
+                  "from_parameter": "x"
+                },
+                "reject": 1e-06,
+                "value": {
+                  "from_node": "gt4"
+                }
+              }
+            },
+            "log2": {
+              "process_id": "log",
+              "arguments": {
+                "base": 10,
+                "x": {
+                  "from_node": "if5"
+                }
+              }
+            },
+            "multiply2": {
+              "process_id": "multiply",
+              "arguments": {
+                "x": 10,
+                "y": {
+                  "from_node": "log2"
+                }
+              },
+              "result": true
+            }
+          }
+        }
+      }
+    },
+    "mergecubes3": {
+      "process_id": "merge_cubes",
+      "arguments": {
+        "cube1": {
+          "from_node": "apply1"
+        },
+        "cube2": {
+          "from_node": "apply8"
+        },
+        "overlap_resolver": {
+          "process_graph": {
+            "subtract1": {
+              "process_id": "subtract",
+              "arguments": {
+                "x": {
+                  "from_parameter": "x"
+                },
+                "y": {
+                  "from_parameter": "y"
+                }
+              },
+              "result": true
+            }
+          }
+        }
+      }
+    },
+    "reducedimension5": {
+      "process_id": "reduce_dimension",
+      "arguments": {
+        "data": {
+          "from_node": "loadstac1"
+        },
+        "dimension": "t",
+        "reducer": {
+          "process_graph": {
+            "max2": {
+              "process_id": "max",
+              "arguments": {
+                "data": {
+                  "from_parameter": "data"
+                }
+              },
+              "result": true
+            }
+          }
+        }
+      }
+    },
+    "apply9": {
+      "process_id": "apply",
+      "arguments": {
+        "data": {
+          "from_node": "mergecubes2"
+        },
+        "process": {
+          "process_graph": {
+            "eq4": {
+              "process_id": "eq",
+              "arguments": {
+                "x": {
+                  "from_parameter": "x"
+                },
+                "y": 0
+              },
+              "result": true
+            }
+          }
+        }
+      }
+    },
+    "mask4": {
+      "process_id": "mask",
+      "arguments": {
+        "data": {
+          "from_node": "reducedimension5"
+        },
+        "mask": {
+          "from_node": "apply9"
+        }
+      }
+    },
+    "if6": {
+      "process_id": "if",
+      "arguments": {
+        "accept": {
+          "from_node": "mask4"
+        },
+        "reject": {
+          "from_node": "reducedimension5"
+        },
+        "value": {
+          "from_parameter": "apply_lia_mask"
+        }
+      }
+    },
+    "apply10": {
+      "process_id": "apply",
+      "arguments": {
+        "data": {
+          "from_node": "if6"
+        },
+        "process": {
+          "process_graph": {
+            "isnan3": {
+              "process_id": "is_nan",
+              "arguments": {
+                "x": {
+                  "from_parameter": "x"
+                }
+              },
+              "result": true
+            }
+          }
+        }
+      }
+    },
+    "mask5": {
+      "process_id": "mask",
+      "arguments": {
+        "data": {
+          "from_node": "if6"
+        },
+        "mask": {
+          "from_node": "apply10"
+        }
+      }
+    },
+    "aggregatespatial2": {
+      "process_id": "aggregate_spatial",
+      "arguments": {
+        "data": {
+          "from_node": "mask5"
+        },
+        "geometries": {
+          "from_parameter": "spatial_extent"
+        },
+        "reducer": {
+          "process_graph": {
+            "quantiles2": {
+              "process_id": "quantiles",
+              "arguments": {
+                "data": {
+                  "from_parameter": "data"
+                },
+                "probabilities": [
+                  0.95
+                ]
+              },
+              "result": true
+            }
+          }
+        }
+      }
+    },
+    "vectortoraster2": {
+      "process_id": "vector_to_raster",
+      "arguments": {
+        "data": {
+          "from_node": "aggregatespatial2"
+        },
+        "target": {
+          "from_node": "apply1"
+        }
+      }
+    },
+    "apply11": {
+      "process_id": "apply",
+      "arguments": {
+        "data": {
+          "from_node": "vectortoraster2"
+        },
+        "process": {
+          "process_graph": {
+            "gt5": {
+              "process_id": "gt",
+              "arguments": {
+                "x": {
+                  "from_parameter": "x"
+                },
+                "y": 1e-06
+              }
+            },
+            "if7": {
+              "process_id": "if",
+              "arguments": {
+                "accept": {
+                  "from_parameter": "x"
+                },
+                "reject": 1e-06,
+                "value": {
+                  "from_node": "gt5"
+                }
+              }
+            },
+            "log3": {
+              "process_id": "log",
+              "arguments": {
+                "base": 10,
+                "x": {
+                  "from_node": "if7"
+                }
+              }
+            },
+            "multiply3": {
+              "process_id": "multiply",
+              "arguments": {
+                "x": 10,
+                "y": {
+                  "from_node": "log3"
+                }
+              },
+              "result": true
+            }
+          }
+        }
+      }
+    },
+    "mergecubes4": {
+      "process_id": "merge_cubes",
+      "arguments": {
+        "cube1": {
+          "from_node": "apply11"
+        },
+        "cube2": {
+          "from_node": "apply8"
+        },
+        "overlap_resolver": {
+          "process_graph": {
+            "subtract2": {
+              "process_id": "subtract",
+              "arguments": {
+                "x": {
+                  "from_parameter": "x"
+                },
+                "y": {
+                  "from_parameter": "y"
+                }
+              },
+              "result": true
+            }
+          }
+        }
+      }
+    },
+    "mergecubes5": {
+      "process_id": "merge_cubes",
+      "arguments": {
+        "cube1": {
+          "from_node": "mergecubes3"
+        },
+        "cube2": {
+          "from_node": "mergecubes4"
+        },
+        "overlap_resolver": {
+          "process_graph": {
+            "divide1": {
+              "process_id": "divide",
+              "arguments": {
+                "x": {
+                  "from_parameter": "x"
+                },
+                "y": {
+                  "from_parameter": "y"
+                }
+              },
+              "result": true
+            }
+          }
+        }
+      }
+    },
+    "apply12": {
+      "process_id": "apply",
+      "arguments": {
+        "data": {
+          "from_node": "mergecubes5"
+        },
+        "process": {
+          "process_graph": {
+            "clip1": {
+              "process_id": "clip",
+              "arguments": {
+                "max": 1,
+                "min": 0,
+                "x": {
+                  "from_parameter": "x"
+                }
+              },
+              "result": true
+            }
+          }
+        }
+      }
+    },
+    "apply13": {
+      "process_id": "apply",
+      "arguments": {
+        "data": {
+          "from_node": "mergecubes2"
+        },
+        "process": {
+          "process_graph": {
+            "eq5": {
+              "process_id": "eq",
+              "arguments": {
+                "x": {
+                  "from_parameter": "x"
+                },
+                "y": 0
+              },
+              "result": true
+            }
+          }
+        }
+      }
+    },
+    "mask6": {
+      "process_id": "mask",
+      "arguments": {
+        "data": {
+          "from_node": "apply12"
+        },
+        "mask": {
+          "from_node": "apply13"
+        }
+      }
+    },
+    "if8": {
+      "process_id": "if",
+      "arguments": {
+        "accept": {
+          "from_node": "mask6"
+        },
+        "reject": {
+          "from_node": "apply12"
+        },
+        "value": {
+          "from_parameter": "apply_lia_mask"
+        }
+      }
+    },
+    "apply14": {
+      "process_id": "apply",
+      "arguments": {
+        "data": {
+          "from_node": "loadstac1"
+        },
+        "process": {
+          "process_graph": {
+            "gt6": {
+              "process_id": "gt",
+              "arguments": {
+                "x": {
+                  "from_parameter": "x"
+                },
+                "y": 0
+              }
+            },
+            "if9": {
+              "process_id": "if",
+              "arguments": {
+                "accept": 1,
+                "reject": 0,
+                "value": {
+                  "from_node": "gt6"
+                }
+              }
+            },
+            "isnan4": {
+              "process_id": "is_nan",
+              "arguments": {
+                "x": {
+                  "from_parameter": "x"
+                }
+              }
+            },
+            "if10": {
+              "process_id": "if",
+              "arguments": {
+                "accept": 0,
+                "reject": {
+                  "from_node": "if9"
+                },
+                "value": {
+                  "from_node": "isnan4"
+                }
+              }
+            },
+            "eq6": {
+              "process_id": "eq",
+              "arguments": {
+                "x": {
+                  "from_node": "if10"
+                },
+                "y": 0
+              },
+              "result": true
+            }
+          }
+        }
+      }
+    },
+    "mask7": {
+      "process_id": "mask",
+      "arguments": {
+        "data": {
+          "from_node": "if8"
+        },
+        "mask": {
+          "from_node": "apply14"
+        }
+      }
+    },
+    "applyneighborhood2": {
+      "process_id": "apply_neighborhood",
+      "arguments": {
+        "data": {
+          "from_node": "mask7"
+        },
+        "overlap": [
+          {
+            "dimension": "x",
+            "value": 10,
+            "unit": "px"
+          },
+          {
+            "dimension": "y",
+            "value": 10,
+            "unit": "px"
+          }
+        ],
+        "process": {
+          "process_graph": {
+            "runudf2": {
+              "process_id": "run_udf",
+              "arguments": {
+                "context": {
+                  "iters": 10,
+                  "k": 0.1,
+                  "g": 0.1,
+                  "apply_clipping": true
+                },
+                "data": {
+                  "from_parameter": "data"
+                },
+                "runtime": "Python",
+                "udf": "\"\"\"\nPerona-Malik despeckling filter UDF for openEO/CDSE.\n\nInputs:\n    - Single-band datacube containing the data to filter\n    - Conductance parameter (k)\n    - Diffusion rate (g)\n    - Number of iterations (iters)\n    - Optional clipping to [0, 1]\n\nOutput: single-band datacube containing the filtered\nvalues.\n\"\"\"\nimport openeo\nfrom openeo.udf import XarrayDataCube\nimport numpy as np\n\n\ndef apply_pm_filter(img, iters=10, k=0.10, g=0.10):\n    mask_nan = np.isnan(img)\n    im = np.where(mask_nan, 0, img).astype(np.float32)\n\n    for _ in range(iters):\n        n = np.roll(im, -1, axis=0) - im\n        s = np.roll(im,  1, axis=0) - im\n        e = np.roll(im, -1, axis=1) - im\n        w = np.roll(im,  1, axis=1) - im\n\n        im += g * (\n            np.exp(-(n / k) ** 2) * n +\n            np.exp(-(s / k) ** 2) * s +\n            np.exp(-(e / k) ** 2) * e +\n            np.exp(-(w / k) ** 2) * w\n        )\n\n    im[mask_nan] = np.nan\n    return im\n\n\ndef apply_datacube(cube: XarrayDataCube, context: dict) -> XarrayDataCube:\n    data = cube.get_array()\n\n    iters = context.get(\"iters\", 10)\n    k = context.get(\"k\", 0.10)\n    g = context.get(\"g\", 0.10)\n    apply_clipping = context.get(\"apply_clipping\", False)\n\n    result = data.copy()\n\n    if \"t\" in data.dims:\n        for i in range(data.sizes[\"t\"]):\n            slice_da = data.isel(t=i)\n            img = np.squeeze(slice_da.values)\n\n            smoothed = apply_pm_filter(\n                img,\n                iters=iters,\n                k=k,\n                g=g\n            )\n\n            if apply_clipping:\n                smoothed = np.clip(smoothed, 0.0, 1.0)\n\n            result[{\"t\": i}] = (\n                slice_da.copy(data=smoothed.reshape(slice_da.shape))\n            )\n    else:\n        img = np.squeeze(data.values)\n\n        smoothed = apply_pm_filter(\n            img,\n            iters=iters,\n            k=k,\n            g=g\n        )\n        if apply_clipping:\n            smoothed = np.clip(smoothed, 0.0, 1.0)\n        result.values[...] = smoothed.reshape(data.shape)\n\n    return XarrayDataCube(result)\n"
+              },
+              "result": true
+            }
+          }
+        },
+        "size": [
+          {
+            "dimension": "x",
+            "value": 512,
+            "unit": "px"
+          },
+          {
+            "dimension": "y",
+            "value": 512,
+            "unit": "px"
+          }
+        ]
+      }
+    },
+    "apply15": {
+      "process_id": "apply",
+      "arguments": {
+        "data": {
+          "from_node": "applyneighborhood2"
+        },
+        "process": {
+          "process_graph": {
+            "clip2": {
+              "process_id": "clip",
+              "arguments": {
+                "max": 1,
+                "min": 0,
+                "x": {
+                  "from_parameter": "x"
+                }
+              },
+              "result": true
+            }
+          }
+        }
+      }
+    },
+    "apply16": {
+      "process_id": "apply",
+      "arguments": {
+        "data": {
+          "from_node": "loadstac1"
+        },
+        "process": {
+          "process_graph": {
+            "gt7": {
+              "process_id": "gt",
+              "arguments": {
+                "x": {
+                  "from_parameter": "x"
+                },
+                "y": 0
+              }
+            },
+            "if11": {
+              "process_id": "if",
+              "arguments": {
+                "accept": 1,
+                "reject": 0,
+                "value": {
+                  "from_node": "gt7"
+                }
+              }
+            },
+            "isnan5": {
+              "process_id": "is_nan",
+              "arguments": {
+                "x": {
+                  "from_parameter": "x"
+                }
+              }
+            },
+            "if12": {
+              "process_id": "if",
+              "arguments": {
+                "accept": 0,
+                "reject": {
+                  "from_node": "if11"
+                },
+                "value": {
+                  "from_node": "isnan5"
+                }
+              }
+            },
+            "eq7": {
+              "process_id": "eq",
+              "arguments": {
+                "x": {
+                  "from_node": "if12"
+                },
+                "y": 0
+              },
+              "result": true
+            }
+          }
+        }
+      }
+    },
+    "mask8": {
+      "process_id": "mask",
+      "arguments": {
+        "data": {
+          "from_node": "apply15"
+        },
+        "mask": {
+          "from_node": "apply16"
+        }
+      }
+    },
+    "renamelabels2": {
+      "process_id": "rename_labels",
+      "arguments": {
+        "data": {
+          "from_node": "mask8"
+        },
+        "dimension": "bands",
+        "target": [
+          "FWS"
+        ]
+      },
+      "result": true
+    }
+  }
+}

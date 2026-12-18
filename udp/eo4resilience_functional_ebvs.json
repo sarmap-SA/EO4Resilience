@@ -1,0 +1,365 @@
+{
+  "id": "eo4resilience_functional_ebvs",
+  "summary": "Functional EBVs",
+  "description": "Uses the EO4Resilience CHIME EBVs UDP as inputs to generate the functional Rao's Q and FRic EBVs.",
+  "parameters": [
+    {
+      "name": "spatial_extent",
+      "description": "AOI GeoJSON Polygon in EPSG:4326",
+      "schema": {
+        "type": "object",
+        "subtype": "geojson",
+        "required": [
+          "type",
+          "coordinates"
+        ],
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "Polygon"
+            ]
+          },
+          "coordinates": {
+            "type": "array"
+          }
+        }
+      }
+    },
+    {
+      "name": "temporal_extent",
+      "description": "Hyperspectral observation period [start, end]",
+      "schema": {
+        "type": "array",
+        "subtype": "temporal-interval",
+        "minItems": 2,
+        "maxItems": 2,
+        "items": {
+          "type": "string",
+          "format": "date"
+        }
+      }
+    }
+  ],
+  "process_graph": {
+    "eo4resilienceebvs1": {
+      "process_id": "eo4resilience_ebvs",
+      "arguments": {
+        "featureflags": {
+          "retain_nodata_tiles": true
+        },
+        "spatial_extent": {
+          "from_parameter": "spatial_extent"
+        },
+        "temporal_extent": {
+          "from_parameter": "temporal_extent"
+        }
+      }
+    },
+    "reducedimension1": {
+      "process_id": "reduce_dimension",
+      "arguments": {
+        "data": {
+          "from_node": "eo4resilienceebvs1"
+        },
+        "dimension": "t",
+        "reducer": {
+          "process_graph": {
+            "first1": {
+              "process_id": "first",
+              "arguments": {
+                "data": {
+                  "from_parameter": "data"
+                }
+              },
+              "result": true
+            }
+          }
+        }
+      }
+    },
+    "filterbands1": {
+      "process_id": "filter_bands",
+      "arguments": {
+        "bands": [
+          "LCC",
+          "LMA",
+          "LNC",
+          "LWC"
+        ],
+        "data": {
+          "from_node": "reducedimension1"
+        }
+      }
+    },
+    "applydimension1": {
+      "process_id": "apply_dimension",
+      "arguments": {
+        "data": {
+          "from_node": "filterbands1"
+        },
+        "dimension": "bands",
+        "process": {
+          "process_graph": {
+            "arrayelement1": {
+              "process_id": "array_element",
+              "arguments": {
+                "data": {
+                  "from_parameter": "data"
+                },
+                "index": 0
+              }
+            },
+            "linearscalerange1": {
+              "process_id": "linear_scale_range",
+              "arguments": {
+                "inputMax": 107.07739548,
+                "inputMin": 35.181045532,
+                "outputMax": 1,
+                "outputMin": 0,
+                "x": {
+                  "from_node": "arrayelement1"
+                }
+              }
+            },
+            "arrayelement2": {
+              "process_id": "array_element",
+              "arguments": {
+                "data": {
+                  "from_parameter": "data"
+                },
+                "index": 1
+              }
+            },
+            "linearscalerange2": {
+              "process_id": "linear_scale_range",
+              "arguments": {
+                "inputMax": 0.02292417,
+                "inputMin": 0.0001,
+                "outputMax": 1,
+                "outputMin": 0,
+                "x": {
+                  "from_node": "arrayelement2"
+                }
+              }
+            },
+            "arrayelement3": {
+              "process_id": "array_element",
+              "arguments": {
+                "data": {
+                  "from_parameter": "data"
+                },
+                "index": 2
+              }
+            },
+            "linearscalerange3": {
+              "process_id": "linear_scale_range",
+              "arguments": {
+                "inputMax": 0.28763186,
+                "inputMin": 0.134512563,
+                "outputMax": 1,
+                "outputMin": 0,
+                "x": {
+                  "from_node": "arrayelement3"
+                }
+              }
+            },
+            "arrayelement4": {
+              "process_id": "array_element",
+              "arguments": {
+                "data": {
+                  "from_parameter": "data"
+                },
+                "index": 3
+              }
+            },
+            "linearscalerange4": {
+              "process_id": "linear_scale_range",
+              "arguments": {
+                "inputMax": 0.0224929,
+                "inputMin": 0.001107278,
+                "outputMax": 1,
+                "outputMin": 0,
+                "x": {
+                  "from_node": "arrayelement4"
+                }
+              }
+            },
+            "arraycreate1": {
+              "process_id": "array_create",
+              "arguments": {
+                "data": [
+                  {
+                    "from_node": "linearscalerange1"
+                  },
+                  {
+                    "from_node": "linearscalerange2"
+                  },
+                  {
+                    "from_node": "linearscalerange3"
+                  },
+                  {
+                    "from_node": "linearscalerange4"
+                  }
+                ]
+              },
+              "result": true
+            }
+          }
+        }
+      }
+    },
+    "applyneighborhood1": {
+      "process_id": "apply_neighborhood",
+      "arguments": {
+        "data": {
+          "from_node": "applydimension1"
+        },
+        "overlap": [
+          {
+            "dimension": "x",
+            "value": 2,
+            "unit": "px"
+          },
+          {
+            "dimension": "y",
+            "value": 2,
+            "unit": "px"
+          }
+        ],
+        "process": {
+          "process_graph": {
+            "runudf1": {
+              "process_id": "run_udf",
+              "arguments": {
+                "data": {
+                  "from_parameter": "data"
+                },
+                "runtime": "Python",
+                "udf": "\"\"\"\nMultidimensional RaoQ UDF for openEO/CDSE.\n\nInput: \n    - a datacube containing either three or four\n      normalized trait bands\n\nOutput: same bands and spatial coordinates; Rao's Q\nis stored in the FIRST input band, other bands are \nNaN placeholders.\n\"\"\"\nimport numpy as np\nimport xarray as xr\nfrom numpy.lib.stride_tricks import sliding_window_view\n\nWINDOW_SIZE = 5\n\n\ndef apply_datacube(\n    cube: xr.DataArray, \n    context: dict\n) -> xr.DataArray:\n\n    if \"t\" in cube.dims:\n        raise ValueError(\"The RaoQ stack must not have dimension t\")\n\n    if not all(d in cube.dims for d in (\"bands\", \"y\", \"x\")):\n        raise ValueError(\"RaoQ requires exactly bands, y, x dimensions\")\n\n    data = cube.transpose(\"bands\", \"y\", \"x\")\n    values = np.asarray(data.values, dtype=np.float64)\n    n_traits, height, width = values.shape\n\n    if n_traits not in (3, 4):\n        raise ValueError(\"Expected either three or four normalized trait bands\")\n\n\n    radius = WINDOW_SIZE // 2\n    padded = np.pad(values, ((0, 0), (radius, radius), (radius, radius)),\n                    mode=\"constant\", constant_values=np.nan)\n\n    windows = sliding_window_view(padded, (WINDOW_SIZE, WINDOW_SIZE), axis=(1, 2))\n    vectors = windows.transpose(1, 2, 3, 4, 0).reshape(\n        height * width, WINDOW_SIZE * WINDOW_SIZE, n_traits)\n\n    # spectralrao: 2 * sum_{i<j} d(i,j) / window**4.\n    result = np.zeros(height * width, dtype=np.float64)\n    batch_size = 64\n    n = WINDOW_SIZE * WINDOW_SIZE\n    for start in range(0, height * width, batch_size):\n        end = min(start + batch_size, height * width)\n        v = vectors[start:end]\n        valid = np.all(np.isfinite(v), axis=2)\n        safe = np.where(valid[..., None], v, 0.0)\n        diffs = safe[:, :, None, :] - safe[:, None, :, :]\n        distances = np.sqrt(np.sum(diffs * diffs, axis=-1))\n        pair_valid = valid[:, :, None] & valid[:, None, :]\n\n        result[start:end] = np.sum(\n            np.where(pair_valid, distances, 0.0), axis=(1, 2)\n        ) / (n * n)\n\n    valid_center = np.all(np.isfinite(values), axis=0)\n\n    output = np.full(values.shape, np.nan, dtype=np.float32)\n    output[0] = np.where(\n        valid_center,\n        result.reshape(height, width),\n        np.nan\n    ).astype(np.float32)\n\n    return xr.DataArray(\n        output,\n        dims=(\"bands\", \"y\", \"x\"),\n        coords={\"bands\": data.coords[\"bands\"],\n                \"y\": data.coords[\"y\"], \"x\": data.coords[\"x\"]},\n    ).transpose(*cube.dims)\n"
+              },
+              "result": true
+            }
+          }
+        },
+        "size": [
+          {
+            "dimension": "x",
+            "value": 128,
+            "unit": "px"
+          },
+          {
+            "dimension": "y",
+            "value": 128,
+            "unit": "px"
+          }
+        ]
+      }
+    },
+    "filterbands2": {
+      "process_id": "filter_bands",
+      "arguments": {
+        "bands": [
+          "LCC"
+        ],
+        "data": {
+          "from_node": "applyneighborhood1"
+        }
+      }
+    },
+    "renamelabels1": {
+      "process_id": "rename_labels",
+      "arguments": {
+        "data": {
+          "from_node": "filterbands2"
+        },
+        "dimension": "bands",
+        "target": [
+          "Functional_RaoQ_5x5"
+        ]
+      }
+    },
+    "applyneighborhood2": {
+      "process_id": "apply_neighborhood",
+      "arguments": {
+        "data": {
+          "from_node": "applydimension1"
+        },
+        "overlap": [
+          {
+            "dimension": "x",
+            "value": 2,
+            "unit": "px"
+          },
+          {
+            "dimension": "y",
+            "value": 2,
+            "unit": "px"
+          }
+        ],
+        "process": {
+          "process_graph": {
+            "runudf2": {
+              "process_id": "run_udf",
+              "arguments": {
+                "data": {
+                  "from_parameter": "data"
+                },
+                "runtime": "Python",
+                "udf": "\"\"\"\nFRic moving-window UDF for openEO/CDSE.\n\nInput: \n    - a datacube containing either three or four \n      normalized trait bands\n\nOutput: same bands and spatial coordinates; FRic is \nstored in the FIRST input band, other bands are NaN \nplaceholders.\n\"\"\"\nimport numpy as np\nimport xarray as xr\nfrom scipy.spatial import ConvexHull, QhullError\nfrom numpy.lib.stride_tricks import sliding_window_view\n\nWINDOW_SIZE = 5\n\n\ndef apply_datacube(\n    cube: xr.DataArray, \n    context: dict\n) -> xr.DataArray:\n\n    if \"t\" in cube.dims:\n        raise ValueError(\"The FRic stack must not have dimension t\")\n\n    if not all(d in cube.dims for d in (\"bands\", \"y\", \"x\")):\n        raise ValueError(\"FRic requires exactly bands, y, x dimensions (no t)\")\n\n    data = cube.transpose(\"bands\", \"y\", \"x\")\n    values = np.asarray(data.values, dtype=np.float64)\n    n_traits, height, width = values.shape\n\n    if n_traits not in (3, 4):\n        raise ValueError(\"Expected either three or four normalized trait bands\")\n\n    radius = WINDOW_SIZE // 2\n    padded = np.pad(values, ((0, 0), (radius, radius), (radius, radius)),\n                    mode=\"constant\", constant_values=np.nan)\n\n    windows = sliding_window_view(padded, (WINDOW_SIZE, WINDOW_SIZE), axis=(1, 2))\n\n    # View, not an eager copy of the full window tensor.\n    vectors = windows.transpose(1, 2, 3, 4, 0)\n    fric = np.full((height, width), np.nan, dtype=np.float32)\n\n    valid_center = np.all(np.isfinite(values), axis=0)\n\n    for row in range(height):\n        for col in range(width):\n            if not valid_center[row, col]:\n                continue\n\n            traits = vectors[row, col].reshape(-1, n_traits)\n            traits = traits[np.all(np.isfinite(traits), axis=1)]\n\n            if traits.shape[0] < n_traits + 1:\n                continue\n\n            try:\n                fric[row, col] = ConvexHull(traits).volume\n            except (QhullError, ValueError):\n                pass\n\n    output = np.full(values.shape, np.nan, dtype=np.float32)\n    output[0] = fric\n\n    return xr.DataArray(\n        output,\n        dims=(\"bands\", \"y\", \"x\"),\n        coords={\"bands\": data.coords[\"bands\"],\n                \"y\": data.coords[\"y\"], \"x\": data.coords[\"x\"]},\n        attrs=data.attrs,\n    ).transpose(*cube.dims)\n"
+              },
+              "result": true
+            }
+          }
+        },
+        "size": [
+          {
+            "dimension": "x",
+            "value": 128,
+            "unit": "px"
+          },
+          {
+            "dimension": "y",
+            "value": 128,
+            "unit": "px"
+          }
+        ]
+      }
+    },
+    "filterbands3": {
+      "process_id": "filter_bands",
+      "arguments": {
+        "bands": [
+          "LCC"
+        ],
+        "data": {
+          "from_node": "applyneighborhood2"
+        }
+      }
+    },
+    "renamelabels2": {
+      "process_id": "rename_labels",
+      "arguments": {
+        "data": {
+          "from_node": "filterbands3"
+        },
+        "dimension": "bands",
+        "target": [
+          "Functional_FRic_5x5"
+        ]
+      }
+    },
+    "mergecubes1": {
+      "process_id": "merge_cubes",
+      "arguments": {
+        "cube1": {
+          "from_node": "renamelabels1"
+        },
+        "cube2": {
+          "from_node": "renamelabels2"
+        }
+      },
+      "result": true
+    }
+  }
+}

@@ -1,0 +1,2443 @@
+{
+  "id": "eo4resilience_agb",
+  "summary": "EO4Resilience AGB",
+  "description": "Above-ground biomass estimation from L-band SAR VH backscatter using Water Cloud Model inversion, with optional local incidence angle calibration and canopy height correction.",
+  "parameters": [
+    {
+      "name": "spatial_extent",
+      "description": "AOI as EPSG:4326 GeoJSON Polygon",
+      "schema": {
+        "type": "object",
+        "subtype": "geojson",
+        "required": [
+          "type",
+          "coordinates"
+        ],
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "Polygon"
+            ]
+          },
+          "coordinates": {
+            "type": "array"
+          }
+        }
+      }
+    },
+    {
+      "name": "temporal_extent",
+      "description": "SAR observation period [start, end]",
+      "schema": {
+        "type": "array",
+        "subtype": "temporal-interval",
+        "minItems": 2,
+        "maxItems": 2,
+        "items": {
+          "type": "string",
+          "format": "date"
+        }
+      }
+    },
+    {
+      "name": "chm_url",
+      "description": "Optional STAC URL of the Canopy Height Model (CHM).",
+      "schema": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "optional": true,
+      "default": null
+    },
+    {
+      "name": "incidence_angle",
+      "description": "SAR incidence angle in degrees",
+      "schema": {
+        "type": "number"
+      }
+    },
+    {
+      "name": "los_azimuth",
+      "description": "SAR look azimuth in degrees",
+      "schema": {
+        "type": "number"
+      }
+    },
+    {
+      "name": "dem_crs",
+      "description": "CRS of DEM coordinates, e.g. EPSG:32632",
+      "schema": {
+        "type": "string"
+      }
+    },
+    {
+      "name": "apply_lia_mask",
+      "description": "Apply Local Incidence Angle (LIA) masking.",
+      "schema": {
+        "type": "boolean"
+      },
+      "optional": true,
+      "default": false
+    },
+    {
+      "name": "apply_lia_calibration",
+      "description": "Apply Local Incidence Angle (LIA) calibration.",
+      "schema": {
+        "type": "boolean"
+      },
+      "optional": true,
+      "default": true
+    }
+  ],
+  "process_graph": {
+    "loadcollection1": {
+      "process_id": "load_collection",
+      "arguments": {
+        "id": "COPERNICUS_30",
+        "spatial_extent": {
+          "from_parameter": "spatial_extent"
+        },
+        "temporal_extent": null
+      }
+    },
+    "reducedimension1": {
+      "process_id": "reduce_dimension",
+      "arguments": {
+        "data": {
+          "from_node": "loadcollection1"
+        },
+        "dimension": "t",
+        "reducer": {
+          "process_graph": {
+            "min1": {
+              "process_id": "min",
+              "arguments": {
+                "data": {
+                  "from_parameter": "data"
+                }
+              },
+              "result": true
+            }
+          }
+        }
+      }
+    },
+    "loadstac1": {
+      "process_id": "load_stac",
+      "arguments": {
+        "spatial_extent": {
+          "from_parameter": "spatial_extent"
+        },
+        "url": "https://raw.githubusercontent.com/sarmap-SA/EO4Resilience/main/stac/egm2008.json"
+      }
+    },
+    "resamplecubespatial1": {
+      "process_id": "resample_cube_spatial",
+      "arguments": {
+        "data": {
+          "from_node": "loadstac1"
+        },
+        "method": "bilinear",
+        "target": {
+          "from_node": "loadcollection1"
+        }
+      }
+    },
+    "reducedimension2": {
+      "process_id": "reduce_dimension",
+      "arguments": {
+        "data": {
+          "from_node": "resamplecubespatial1"
+        },
+        "dimension": "t",
+        "reducer": {
+          "process_graph": {
+            "min2": {
+              "process_id": "min",
+              "arguments": {
+                "data": {
+                  "from_parameter": "data"
+                }
+              },
+              "result": true
+            }
+          }
+        }
+      }
+    },
+    "mergecubes1": {
+      "process_id": "merge_cubes",
+      "arguments": {
+        "cube1": {
+          "from_node": "reducedimension1"
+        },
+        "cube2": {
+          "from_node": "reducedimension2"
+        },
+        "overlap_resolver": {
+          "process_graph": {
+            "add1": {
+              "process_id": "add",
+              "arguments": {
+                "x": {
+                  "from_parameter": "x"
+                },
+                "y": {
+                  "from_parameter": "y"
+                }
+              },
+              "result": true
+            }
+          }
+        }
+      }
+    },
+    "renamelabels1": {
+      "process_id": "rename_labels",
+      "arguments": {
+        "data": {
+          "from_node": "mergecubes1"
+        },
+        "dimension": "bands",
+        "target": [
+          "ellipsoidal_height"
+        ]
+      }
+    },
+    "loadstac2": {
+      "process_id": "load_stac",
+      "arguments": {
+        "bands": [
+          "VH"
+        ],
+        "featureflags": {
+          "retain_nodata_tiles": true
+        },
+        "properties": {
+          "instruments": {
+            "process_graph": {
+              "eq1": {
+                "process_id": "eq",
+                "arguments": {
+                  "x": {
+                    "from_parameter": "value"
+                  },
+                  "y": [
+                    "SAR"
+                  ]
+                },
+                "result": true
+              }
+            }
+          }
+        },
+        "spatial_extent": {
+          "from_parameter": "spatial_extent"
+        },
+        "temporal_extent": {
+          "from_parameter": "temporal_extent"
+        },
+        "url": "https://eoresults.esa.int/stac/collections/eo4resilience_01"
+      }
+    },
+    "resamplecubespatial2": {
+      "process_id": "resample_cube_spatial",
+      "arguments": {
+        "data": {
+          "from_node": "renamelabels1"
+        },
+        "method": "cubicspline",
+        "target": {
+          "from_node": "loadstac2"
+        }
+      }
+    },
+    "applyneighborhood1": {
+      "process_id": "apply_neighborhood",
+      "arguments": {
+        "data": {
+          "from_node": "resamplecubespatial2"
+        },
+        "overlap": [
+          {
+            "dimension": "x",
+            "value": 4,
+            "unit": "px"
+          },
+          {
+            "dimension": "y",
+            "value": 4,
+            "unit": "px"
+          }
+        ],
+        "process": {
+          "process_graph": {
+            "runudf1": {
+              "process_id": "run_udf",
+              "arguments": {
+                "context": {
+                  "incidence_angle": {
+                    "from_parameter": "incidence_angle"
+                  },
+                  "los_azimuth": {
+                    "from_parameter": "los_azimuth"
+                  },
+                  "crs": {
+                    "from_parameter": "dem_crs"
+                  }
+                },
+                "data": {
+                  "from_parameter": "data"
+                },
+                "runtime": "Python",
+                "udf": "\"\"\"\nApproximate Local Incidence Angle (LIA) datacube \ngeneration for openEO/CDSE.\n\nInputs:\n    - SAR geometry incidence angle\n    - SAR geometry LOS azimuth\n    - Ellipsoidal COP GLO-30 DEM\n    - imgery crs\n\nOutput: single band datacube containing the LIA\n\"\"\"\nimport numpy as np\nimport xarray as xr\nfrom pyproj import CRS, Proj\nfrom openeo.udf import XarrayDataCube\n\n\ndef horn_gradients(\n    z, \n    dx, \n    dy\n):\n    # --------------------------------------------------\n    # 3x3 Horn terrain gradient.\n    # z is ordered as (y, x).\n    # \n    # dx can be a scalar or a (rows, 1) array.\n    # dy is a scalar in metres.\n    # \n    # Derivatives follow increasing array column/row\n    # directions. Map-axis signs are corrected later.\n    # --------------------------------------------------\n\n    zp = np.pad(\n        z, \n        pad_width=1, \n        mode=\"edge\"\n    )\n\n    z1 = zp[:-2, :-2]\n    z2 = zp[:-2, 1:-1]\n    z3 = zp[:-2, 2:]\n\n    z4 = zp[1:-1, :-2]\n    z6 = zp[1:-1, 2:]\n\n    z7 = zp[2:, :-2]\n    z8 = zp[2:, 1:-1]\n    z9 = zp[2:, 2:]\n\n    dz_dx_array = (\n        (z3 + 2.0 * z6 + z9)\n        - (z1 + 2.0 * z4 + z7)\n    ) / (8.0 * dx)\n\n    dz_dy_array = (\n        (z7 + 2.0 * z8 + z9)\n        - (z1 + 2.0 * z2 + z3)\n    ) / (8.0 * dy)\n\n    return dz_dx_array, dz_dy_array\n\n\ndef get_pixel_spacing(\n    x, \n    y, \n    crs_input\n):\n    # --------------------------------------------------\n    # Return pixel spacing in metres.\n    # \n    # Geographic CRS:\n    #     WGS84 longitude/latitude only (EPSG:4326),\n    #     with row-dependent dx.\n    # \n    # Projected CRS:\n    #     Supports conventional east/north projected\n    #     coordinates with locally small scale distortion.\n    # \n    # The returned spacing values are positive.\n    # --------------------------------------------------\n\n    crs = CRS.from_user_input(crs_input)\n\n    if len(x) < 2 or len(y) < 2:\n        raise ValueError(\"DEM chunk too small.\")\n\n    x_diff = np.diff(x)\n    y_diff = np.diff(y)\n\n    if not np.all(np.isfinite(x_diff)):\n        raise ValueError(\"Invalid x coordinates.\")\n\n    if not np.all(np.isfinite(y_diff)):\n        raise ValueError(\"Invalid y coordinates.\")\n\n    if not (\n        np.all(x_diff > 0) or np.all(x_diff < 0)\n    ):\n        raise ValueError(\"x coordinates are not monotonic.\")\n\n    if not (\n        np.all(y_diff > 0) or np.all(y_diff < 0)\n    ):\n        raise ValueError(\"y coordinates are not monotonic.\")\n\n    dx_native = float(np.median(np.abs(x_diff)))\n    dy_native = float(np.median(np.abs(y_diff)))\n\n    if dx_native <= 0 or dy_native <= 0:\n        raise ValueError(\n            \"Invalid pixel spacing: dx={}, dy={}\".format(\n                dx_native, dy_native\n            )\n        )\n\n    # --------------------------------------------------\n    # Geographic WGS84: degrees -> metres\n    # --------------------------------------------------\n\n    if crs.is_geographic:\n\n        # The coordinate formulas below explicitly assume\n        # x = longitude and y = latitude in degrees.\n\n        if crs.to_epsg() != 4326:\n            raise ValueError(\n                \"Geographic CRS not supported: {}. \"\n                \"Expected EPSG:4326.\".format(crs_input)\n            )\n\n        if np.any(np.abs(y) >= 90.0):\n            raise ValueError(\"Invalid latitude values.\")\n\n        lat = np.deg2rad(y)\n\n        dlon = np.deg2rad(dx_native)\n        dlat = np.deg2rad(dy_native)\n\n        a = 6378137.0\n        e2 = 6.6943799901413165e-3\n\n        sin_lat = np.sin(lat)\n        w = 1.0 - e2 * sin_lat**2\n\n        N = a / np.sqrt(w)\n\n        M = a * (1.0 - e2) / (w**1.5)\n\n        dx = (\n            N * np.cos(lat) * dlon\n        )[:, np.newaxis]\n\n        dy_rows = M * dlat\n\n        dy = dy_rows[:, np.newaxis]\n\n        if np.any(dx <= 0) or np.any(dy <= 0):\n            raise ValueError(\n                \"Invalid geographic pixel spacing.\"\n            )\n\n        return dx, dy\n\n    # --------------------------------------------------\n    # Projected CRS: linear units -> metres\n    # --------------------------------------------------\n\n    if crs.is_projected:\n\n        axes = crs.axis_info\n\n        if len(axes) < 2:\n            raise ValueError(\n                \"Projected CRS has insufficient axis metadata.\"\n            )\n\n        # Horn + LOS projection assumes that x and y\n        # correspond approximately to East and North.\n\n        directions = [\n            axis.direction.lower()\n            for axis in axes[:2]\n        ]\n\n        if directions[0] not in (\"east\", \"west\"):\n            raise ValueError(\n                \"Unsupported projected x-axis direction: {}\"\n                .format(directions[0])\n            )\n\n        if directions[1] not in (\"north\", \"south\"):\n            raise ValueError(\n                \"Unsupported projected y-axis direction: {}\"\n                .format(directions[1])\n            )\n\n        fx = axes[0].unit_conversion_factor\n        fy = axes[1].unit_conversion_factor\n\n        if fx is None or fy is None:\n            raise ValueError(\n                \"Missing projected CRS unit conversion.\"\n            )\n\n        dx = dx_native * float(fx)\n        dy = dy_native * float(fy)\n\n        try:\n            proj = Proj(crs)\n            from pyproj import Transformer\n\n            transformer = Transformer.from_crs(\n                crs,\n                CRS.from_epsg(4326),\n                always_xy=True\n            )\n\n            lon, lat = transformer.transform(\n                float(np.mean(x)),\n                float(np.mean(y))\n            )\n\n            factors = proj.get_factors(lon, lat)\n\n            max_scale_error = max(\n                abs(factors.meridional_scale - 1.0),\n                abs(factors.parallel_scale - 1.0)\n            )\n\n            if max_scale_error > 0.01:\n                raise ValueError(\n                    \"Projection scale distortion exceeds 1% \"\n                    \"at chunk centre: {:.4%}. \"\n                    \"Use a locally suitable projected CRS \"\n                    \"or geographic EPSG:4326.\"\n                    .format(max_scale_error)\n                )\n\n        except ValueError:\n            raise\n        except Exception as exc:\n            raise ValueError(\n                \"Could not validate projection scale \"\n                \"for {}: {}\".format(crs_input, exc)\n            )\n\n        if dx <= 0 or dy <= 0:\n            raise ValueError(\n                \"Invalid projected pixel spacing.\"\n            )\n\n        return dx, dy\n\n    raise ValueError(\n        \"Unsupported CRS: {}\".format(crs_input)\n    )\n\n\ndef apply_datacube(\n    cube: XarrayDataCube, \n    context: dict\n) -> XarrayDataCube:\n\n    cube = cube.get_array()\n\n    # --------------------------------------------------\n    # SAR geometry and CRS\n    # --------------------------------------------------\n\n    incidence_deg = float(context[\"incidence_angle\"])\n    alos_deg = float(context[\"los_azimuth\"])\n\n    if \"crs\" not in context:\n        raise ValueError(\n            \"Missing 'crs' in UDF context.\"\n        )\n\n    crs_input = context[\"crs\"]\n\n    if not np.isfinite(incidence_deg):\n        raise ValueError(\"Invalid incidence angle.\")\n\n    if not np.isfinite(alos_deg):\n        raise ValueError(\"Invalid LOS azimuth.\")\n\n    sensor_azimuth_deg = alos_deg\n\n    incidence = np.deg2rad(incidence_deg)\n    sensor_azimuth = np.deg2rad(sensor_azimuth_deg)\n\n    # --------------------------------------------------\n    # Extract DEM\n    # --------------------------------------------------\n\n    if \"x\" not in cube.dims or \"y\" not in cube.dims:\n        raise ValueError(\n            \"Expected x/y dimensions, got: {}\".format(\n                cube.dims\n            )\n        )\n\n    dem = cube.squeeze(drop=True)\n\n    if set(dem.dims) != {\"x\", \"y\"}:\n        raise ValueError(\n            \"Expected only x/y after squeezing, got: {}\"\n            .format(dem.dims)\n        )\n\n    dem_yx = dem.transpose(\"y\", \"x\")\n\n    z = dem_yx.values.astype(np.float64)\n\n    x = dem_yx.coords[\"x\"].values.astype(np.float64)\n    y = dem_yx.coords[\"y\"].values.astype(np.float64)\n\n    # --------------------------------------------------\n    # Pixel spacing in metres\n    # --------------------------------------------------\n\n    dx, dy = get_pixel_spacing(\n        x=x,\n        y=y,\n        crs_input=crs_input\n    )\n\n    # --------------------------------------------------\n    # Terrain gradient\n    # --------------------------------------------------\n\n    dz_dx_array, dz_dy_array = horn_gradients(\n        z=z,\n        dx=dx,\n        dy=dy\n    )\n\n    # Correct for actual coordinate convention.\n    # Positive dz_dx = elevation increasing East.\n    # Positive dz_dy = elevation increasing North.\n\n    if x[-1] < x[0]:\n        dz_dx = -dz_dx_array\n    else:\n        dz_dx = dz_dx_array\n\n    if y[-1] < y[0]:\n        dz_dy = -dz_dy_array\n    else:\n        dz_dy = dz_dy_array\n\n    # --------------------------------------------------\n    # Project terrain gradient into range direction\n    # --------------------------------------------------\n\n    # Azimuth convention:\n    # 0 degrees = North\n    # 90 degrees = East\n\n    range_gradient = (\n        dz_dx * np.sin(sensor_azimuth)\n        + dz_dy * np.cos(sensor_azimuth)\n    )\n\n    alpha_range = np.arctan(range_gradient)\n\n    # --------------------------------------------------\n    # Signed projected Local Incidence Angle\n    # --------------------------------------------------\n\n    # Preserve signed LIA definition.\n    lia = np.rad2deg(\n        incidence - alpha_range\n    )\n\n    # Wrap to [-90, +90).\n    lia = ((lia + 90.0) % 180.0) - 90.0\n\n    lia = lia.astype(np.float32)\n\n    lia[~np.isfinite(z)] = np.nan\n\n    # --------------------------------------------------\n    # Build output DataArray\n    # --------------------------------------------------\n\n    lia_da = xr.DataArray(\n        lia,\n        dims=(\"y\", \"x\"),\n        coords={\n            \"y\": dem_yx.coords[\"y\"],\n            \"x\": dem_yx.coords[\"x\"]\n        },\n        name=\"LIA\"\n    )\n\n    # --------------------------------------------------\n    # Restore all original non-spatial dimensions\n    # --------------------------------------------------\n\n    result = lia_da\n\n    for dim in cube.dims:\n\n        if dim in (\"x\", \"y\"):\n            continue\n\n        if cube.sizes[dim] != 1:\n            raise ValueError(\n                \"Expected non-spatial dimension '{}' to \"\n                \"have size 1, got {}\".format(\n                    dim,\n                    cube.sizes[dim]\n                )\n            )\n\n        if dim in cube.coords:\n            coord_value = cube.coords[dim].values[0]\n        elif dim == \"bands\":\n            coord_value = \"LIA\"\n        else:\n            coord_value = 0\n\n        if dim == \"bands\":\n            coord_value = \"LIA\"\n\n        result = result.expand_dims({\n            dim: [coord_value]\n        })\n\n    result = result.transpose(*cube.dims)\n\n    return XarrayDataCube(result)\n"
+              },
+              "result": true
+            }
+          }
+        },
+        "size": [
+          {
+            "dimension": "x",
+            "value": 256,
+            "unit": "px"
+          },
+          {
+            "dimension": "y",
+            "value": 256,
+            "unit": "px"
+          }
+        ]
+      }
+    },
+    "reducedimension3": {
+      "process_id": "reduce_dimension",
+      "arguments": {
+        "data": {
+          "from_node": "loadstac2"
+        },
+        "dimension": "t",
+        "reducer": {
+          "process_graph": {
+            "mean1": {
+              "process_id": "mean",
+              "arguments": {
+                "data": {
+                  "from_parameter": "data"
+                }
+              },
+              "result": true
+            }
+          }
+        }
+      }
+    },
+    "renamelabels2": {
+      "process_id": "rename_labels",
+      "arguments": {
+        "data": {
+          "from_node": "reducedimension3"
+        },
+        "dimension": "bands",
+        "featureflags": {
+          "retain_nodata_tiles": true
+        },
+        "target": [
+          "VH"
+        ]
+      }
+    },
+    "resamplecubespatial3": {
+      "process_id": "resample_cube_spatial",
+      "arguments": {
+        "data": {
+          "from_node": "applyneighborhood1"
+        },
+        "method": "near",
+        "target": {
+          "from_node": "renamelabels2"
+        }
+      }
+    },
+    "renamelabels3": {
+      "process_id": "rename_labels",
+      "arguments": {
+        "data": {
+          "from_node": "resamplecubespatial3"
+        },
+        "dimension": "bands",
+        "target": [
+          "LIA"
+        ]
+      }
+    },
+    "apply1": {
+      "process_id": "apply",
+      "arguments": {
+        "data": {
+          "from_node": "renamelabels2"
+        },
+        "process": {
+          "process_graph": {
+            "gt1": {
+              "process_id": "gt",
+              "arguments": {
+                "x": {
+                  "from_parameter": "x"
+                },
+                "y": 0
+              }
+            },
+            "if1": {
+              "process_id": "if",
+              "arguments": {
+                "accept": 1,
+                "reject": 0,
+                "value": {
+                  "from_node": "gt1"
+                }
+              }
+            },
+            "isnan1": {
+              "process_id": "is_nan",
+              "arguments": {
+                "x": {
+                  "from_parameter": "x"
+                }
+              }
+            },
+            "if2": {
+              "process_id": "if",
+              "arguments": {
+                "accept": 0,
+                "reject": {
+                  "from_node": "if1"
+                },
+                "value": {
+                  "from_node": "isnan1"
+                }
+              }
+            },
+            "eq2": {
+              "process_id": "eq",
+              "arguments": {
+                "x": {
+                  "from_node": "if2"
+                },
+                "y": 0
+              },
+              "result": true
+            }
+          }
+        }
+      }
+    },
+    "mask1": {
+      "process_id": "mask",
+      "arguments": {
+        "data": {
+          "from_node": "renamelabels3"
+        },
+        "mask": {
+          "from_node": "apply1"
+        }
+      }
+    },
+    "apply2": {
+      "process_id": "apply",
+      "arguments": {
+        "data": {
+          "from_node": "mask1"
+        },
+        "process": {
+          "process_graph": {
+            "isnan2": {
+              "process_id": "is_nan",
+              "arguments": {
+                "x": {
+                  "from_parameter": "x"
+                }
+              }
+            },
+            "not1": {
+              "process_id": "not",
+              "arguments": {
+                "x": {
+                  "from_node": "isnan2"
+                }
+              }
+            },
+            "gte1": {
+              "process_id": "gte",
+              "arguments": {
+                "x": {
+                  "from_parameter": "x"
+                },
+                "y": 0
+              }
+            },
+            "and1": {
+              "process_id": "and",
+              "arguments": {
+                "x": {
+                  "from_node": "not1"
+                },
+                "y": {
+                  "from_node": "gte1"
+                }
+              }
+            },
+            "if3": {
+              "process_id": "if",
+              "arguments": {
+                "accept": {
+                  "from_parameter": "x"
+                },
+                "reject": 0.0,
+                "value": {
+                  "from_node": "and1"
+                }
+              },
+              "result": true
+            }
+          }
+        }
+      }
+    },
+    "applykernel1": {
+      "process_id": "apply_kernel",
+      "arguments": {
+        "border": 0,
+        "data": {
+          "from_node": "apply2"
+        },
+        "factor": 1.0,
+        "kernel": [
+          [
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          [
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          [
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          [
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          [
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ]
+        ],
+        "replace_invalid": 0
+      }
+    },
+    "apply3": {
+      "process_id": "apply",
+      "arguments": {
+        "data": {
+          "from_node": "mask1"
+        },
+        "process": {
+          "process_graph": {
+            "isnan3": {
+              "process_id": "is_nan",
+              "arguments": {
+                "x": {
+                  "from_parameter": "x"
+                }
+              }
+            },
+            "not2": {
+              "process_id": "not",
+              "arguments": {
+                "x": {
+                  "from_node": "isnan3"
+                }
+              }
+            },
+            "gte2": {
+              "process_id": "gte",
+              "arguments": {
+                "x": {
+                  "from_parameter": "x"
+                },
+                "y": 0
+              }
+            },
+            "and2": {
+              "process_id": "and",
+              "arguments": {
+                "x": {
+                  "from_node": "not2"
+                },
+                "y": {
+                  "from_node": "gte2"
+                }
+              },
+              "result": true
+            }
+          }
+        }
+      }
+    },
+    "apply4": {
+      "process_id": "apply",
+      "arguments": {
+        "data": {
+          "from_node": "apply3"
+        },
+        "process": {
+          "process_graph": {
+            "if4": {
+              "process_id": "if",
+              "arguments": {
+                "accept": 1.0,
+                "reject": 0.0,
+                "value": {
+                  "from_parameter": "x"
+                }
+              },
+              "result": true
+            }
+          }
+        }
+      }
+    },
+    "applykernel2": {
+      "process_id": "apply_kernel",
+      "arguments": {
+        "border": 0,
+        "data": {
+          "from_node": "apply4"
+        },
+        "factor": 1.0,
+        "kernel": [
+          [
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          [
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          [
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          [
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          [
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ]
+        ],
+        "replace_invalid": 0
+      }
+    },
+    "apply5": {
+      "process_id": "apply",
+      "arguments": {
+        "data": {
+          "from_node": "applykernel2"
+        },
+        "process": {
+          "process_graph": {
+            "gt2": {
+              "process_id": "gt",
+              "arguments": {
+                "x": {
+                  "from_parameter": "x"
+                },
+                "y": 0
+              }
+            },
+            "if5": {
+              "process_id": "if",
+              "arguments": {
+                "accept": {
+                  "from_parameter": "x"
+                },
+                "reject": 1.0,
+                "value": {
+                  "from_node": "gt2"
+                }
+              },
+              "result": true
+            }
+          }
+        }
+      }
+    },
+    "mergecubes2": {
+      "process_id": "merge_cubes",
+      "arguments": {
+        "cube1": {
+          "from_node": "applykernel1"
+        },
+        "cube2": {
+          "from_node": "apply5"
+        },
+        "overlap_resolver": {
+          "process_graph": {
+            "divide1": {
+              "process_id": "divide",
+              "arguments": {
+                "x": {
+                  "from_parameter": "x"
+                },
+                "y": {
+                  "from_parameter": "y"
+                }
+              },
+              "result": true
+            }
+          }
+        }
+      }
+    },
+    "apply6": {
+      "process_id": "apply",
+      "arguments": {
+        "data": {
+          "from_node": "applykernel2"
+        },
+        "process": {
+          "process_graph": {
+            "eq3": {
+              "process_id": "eq",
+              "arguments": {
+                "x": {
+                  "from_parameter": "x"
+                },
+                "y": 0
+              },
+              "result": true
+            }
+          }
+        }
+      }
+    },
+    "mask2": {
+      "process_id": "mask",
+      "arguments": {
+        "data": {
+          "from_node": "mergecubes2"
+        },
+        "mask": {
+          "from_node": "apply6"
+        }
+      }
+    },
+    "apply7": {
+      "process_id": "apply",
+      "arguments": {
+        "data": {
+          "from_node": "renamelabels2"
+        },
+        "process": {
+          "process_graph": {
+            "gt3": {
+              "process_id": "gt",
+              "arguments": {
+                "x": {
+                  "from_parameter": "x"
+                },
+                "y": 0
+              },
+              "result": true
+            }
+          }
+        }
+      }
+    },
+    "apply8": {
+      "process_id": "apply",
+      "arguments": {
+        "data": {
+          "from_node": "mask2"
+        },
+        "process": {
+          "process_graph": {
+            "gte3": {
+              "process_id": "gte",
+              "arguments": {
+                "x": {
+                  "from_parameter": "x"
+                },
+                "y": 0
+              },
+              "result": true
+            }
+          }
+        }
+      }
+    },
+    "mergecubes3": {
+      "process_id": "merge_cubes",
+      "arguments": {
+        "cube1": {
+          "from_node": "apply7"
+        },
+        "cube2": {
+          "from_node": "apply8"
+        },
+        "overlap_resolver": {
+          "process_graph": {
+            "and3": {
+              "process_id": "and",
+              "arguments": {
+                "x": {
+                  "from_parameter": "x"
+                },
+                "y": {
+                  "from_parameter": "y"
+                }
+              },
+              "result": true
+            }
+          }
+        }
+      }
+    },
+    "apply9": {
+      "process_id": "apply",
+      "arguments": {
+        "data": {
+          "from_node": "mergecubes3"
+        },
+        "process": {
+          "process_graph": {
+            "eq4": {
+              "process_id": "eq",
+              "arguments": {
+                "x": {
+                  "from_parameter": "x"
+                },
+                "y": 0
+              },
+              "result": true
+            }
+          }
+        }
+      }
+    },
+    "mask3": {
+      "process_id": "mask",
+      "arguments": {
+        "data": {
+          "from_node": "mask2"
+        },
+        "mask": {
+          "from_node": "apply9"
+        }
+      }
+    },
+    "apply10": {
+      "process_id": "apply",
+      "arguments": {
+        "data": {
+          "from_node": "mask3"
+        },
+        "process": {
+          "process_graph": {
+            "gte4": {
+              "process_id": "gte",
+              "arguments": {
+                "x": {
+                  "from_parameter": "x"
+                },
+                "y": 30
+              },
+              "result": true
+            }
+          }
+        }
+      }
+    },
+    "mergecubes4": {
+      "process_id": "merge_cubes",
+      "arguments": {
+        "cube1": {
+          "from_node": "mergecubes3"
+        },
+        "cube2": {
+          "from_node": "apply10"
+        },
+        "overlap_resolver": {
+          "process_graph": {
+            "and4": {
+              "process_id": "and",
+              "arguments": {
+                "x": {
+                  "from_parameter": "x"
+                },
+                "y": {
+                  "from_parameter": "y"
+                }
+              },
+              "result": true
+            }
+          }
+        }
+      }
+    },
+    "apply11": {
+      "process_id": "apply",
+      "arguments": {
+        "data": {
+          "from_node": "mask3"
+        },
+        "process": {
+          "process_graph": {
+            "lte1": {
+              "process_id": "lte",
+              "arguments": {
+                "x": {
+                  "from_parameter": "x"
+                },
+                "y": 40
+              },
+              "result": true
+            }
+          }
+        }
+      }
+    },
+    "mergecubes5": {
+      "process_id": "merge_cubes",
+      "arguments": {
+        "cube1": {
+          "from_node": "mergecubes4"
+        },
+        "cube2": {
+          "from_node": "apply11"
+        },
+        "overlap_resolver": {
+          "process_graph": {
+            "and5": {
+              "process_id": "and",
+              "arguments": {
+                "x": {
+                  "from_parameter": "x"
+                },
+                "y": {
+                  "from_parameter": "y"
+                }
+              },
+              "result": true
+            }
+          }
+        }
+      }
+    },
+    "apply12": {
+      "process_id": "apply",
+      "arguments": {
+        "data": {
+          "from_node": "mergecubes5"
+        },
+        "process": {
+          "process_graph": {
+            "eq5": {
+              "process_id": "eq",
+              "arguments": {
+                "x": {
+                  "from_parameter": "x"
+                },
+                "y": 0
+              },
+              "result": true
+            }
+          }
+        }
+      }
+    },
+    "mask4": {
+      "process_id": "mask",
+      "arguments": {
+        "data": {
+          "from_node": "mask3"
+        },
+        "mask": {
+          "from_node": "apply12"
+        }
+      }
+    },
+    "renamelabels4": {
+      "process_id": "rename_labels",
+      "arguments": {
+        "data": {
+          "from_node": "mask4"
+        },
+        "dimension": "bands",
+        "target": [
+          "flat_lia_mean"
+        ]
+      }
+    },
+    "apply13": {
+      "process_id": "apply",
+      "arguments": {
+        "data": {
+          "from_node": "mask3"
+        },
+        "process": {
+          "process_graph": {
+            "gte5": {
+              "process_id": "gte",
+              "arguments": {
+                "x": {
+                  "from_parameter": "x"
+                },
+                "y": 10
+              },
+              "result": true
+            }
+          }
+        }
+      }
+    },
+    "mergecubes6": {
+      "process_id": "merge_cubes",
+      "arguments": {
+        "cube1": {
+          "from_node": "mergecubes3"
+        },
+        "cube2": {
+          "from_node": "apply13"
+        },
+        "overlap_resolver": {
+          "process_graph": {
+            "and6": {
+              "process_id": "and",
+              "arguments": {
+                "x": {
+                  "from_parameter": "x"
+                },
+                "y": {
+                  "from_parameter": "y"
+                }
+              },
+              "result": true
+            }
+          }
+        }
+      }
+    },
+    "apply14": {
+      "process_id": "apply",
+      "arguments": {
+        "data": {
+          "from_node": "mask3"
+        },
+        "process": {
+          "process_graph": {
+            "lte2": {
+              "process_id": "lte",
+              "arguments": {
+                "x": {
+                  "from_parameter": "x"
+                },
+                "y": 25
+              },
+              "result": true
+            }
+          }
+        }
+      }
+    },
+    "mergecubes7": {
+      "process_id": "merge_cubes",
+      "arguments": {
+        "cube1": {
+          "from_node": "mergecubes6"
+        },
+        "cube2": {
+          "from_node": "apply14"
+        },
+        "overlap_resolver": {
+          "process_graph": {
+            "and7": {
+              "process_id": "and",
+              "arguments": {
+                "x": {
+                  "from_parameter": "x"
+                },
+                "y": {
+                  "from_parameter": "y"
+                }
+              },
+              "result": true
+            }
+          }
+        }
+      }
+    },
+    "apply15": {
+      "process_id": "apply",
+      "arguments": {
+        "data": {
+          "from_node": "mergecubes7"
+        },
+        "process": {
+          "process_graph": {
+            "eq6": {
+              "process_id": "eq",
+              "arguments": {
+                "x": {
+                  "from_parameter": "x"
+                },
+                "y": 0
+              },
+              "result": true
+            }
+          }
+        }
+      }
+    },
+    "mask5": {
+      "process_id": "mask",
+      "arguments": {
+        "data": {
+          "from_node": "mask3"
+        },
+        "mask": {
+          "from_node": "apply15"
+        }
+      }
+    },
+    "renamelabels5": {
+      "process_id": "rename_labels",
+      "arguments": {
+        "data": {
+          "from_node": "mask5"
+        },
+        "dimension": "bands",
+        "target": [
+          "low_lia_mean"
+        ]
+      }
+    },
+    "mergecubes8": {
+      "process_id": "merge_cubes",
+      "arguments": {
+        "cube1": {
+          "from_node": "renamelabels4"
+        },
+        "cube2": {
+          "from_node": "renamelabels5"
+        }
+      }
+    },
+    "apply16": {
+      "process_id": "apply",
+      "arguments": {
+        "data": {
+          "from_node": "mask3"
+        },
+        "process": {
+          "process_graph": {
+            "gte6": {
+              "process_id": "gte",
+              "arguments": {
+                "x": {
+                  "from_parameter": "x"
+                },
+                "y": 55
+              },
+              "result": true
+            }
+          }
+        }
+      }
+    },
+    "mergecubes9": {
+      "process_id": "merge_cubes",
+      "arguments": {
+        "cube1": {
+          "from_node": "mergecubes3"
+        },
+        "cube2": {
+          "from_node": "apply16"
+        },
+        "overlap_resolver": {
+          "process_graph": {
+            "and8": {
+              "process_id": "and",
+              "arguments": {
+                "x": {
+                  "from_parameter": "x"
+                },
+                "y": {
+                  "from_parameter": "y"
+                }
+              },
+              "result": true
+            }
+          }
+        }
+      }
+    },
+    "apply17": {
+      "process_id": "apply",
+      "arguments": {
+        "data": {
+          "from_node": "mask3"
+        },
+        "process": {
+          "process_graph": {
+            "lte3": {
+              "process_id": "lte",
+              "arguments": {
+                "x": {
+                  "from_parameter": "x"
+                },
+                "y": 70
+              },
+              "result": true
+            }
+          }
+        }
+      }
+    },
+    "mergecubes10": {
+      "process_id": "merge_cubes",
+      "arguments": {
+        "cube1": {
+          "from_node": "mergecubes9"
+        },
+        "cube2": {
+          "from_node": "apply17"
+        },
+        "overlap_resolver": {
+          "process_graph": {
+            "and9": {
+              "process_id": "and",
+              "arguments": {
+                "x": {
+                  "from_parameter": "x"
+                },
+                "y": {
+                  "from_parameter": "y"
+                }
+              },
+              "result": true
+            }
+          }
+        }
+      }
+    },
+    "apply18": {
+      "process_id": "apply",
+      "arguments": {
+        "data": {
+          "from_node": "mergecubes10"
+        },
+        "process": {
+          "process_graph": {
+            "eq7": {
+              "process_id": "eq",
+              "arguments": {
+                "x": {
+                  "from_parameter": "x"
+                },
+                "y": 0
+              },
+              "result": true
+            }
+          }
+        }
+      }
+    },
+    "mask6": {
+      "process_id": "mask",
+      "arguments": {
+        "data": {
+          "from_node": "mask3"
+        },
+        "mask": {
+          "from_node": "apply18"
+        }
+      }
+    },
+    "renamelabels6": {
+      "process_id": "rename_labels",
+      "arguments": {
+        "data": {
+          "from_node": "mask6"
+        },
+        "dimension": "bands",
+        "target": [
+          "high_lia_mean"
+        ]
+      }
+    },
+    "mergecubes11": {
+      "process_id": "merge_cubes",
+      "arguments": {
+        "cube1": {
+          "from_node": "mergecubes8"
+        },
+        "cube2": {
+          "from_node": "renamelabels6"
+        }
+      }
+    },
+    "apply19": {
+      "process_id": "apply",
+      "arguments": {
+        "data": {
+          "from_node": "mergecubes3"
+        },
+        "process": {
+          "process_graph": {
+            "eq8": {
+              "process_id": "eq",
+              "arguments": {
+                "x": {
+                  "from_parameter": "x"
+                },
+                "y": 0
+              },
+              "result": true
+            }
+          }
+        }
+      }
+    },
+    "mask7": {
+      "process_id": "mask",
+      "arguments": {
+        "data": {
+          "from_node": "renamelabels2"
+        },
+        "mask": {
+          "from_node": "apply19"
+        }
+      }
+    },
+    "apply20": {
+      "process_id": "apply",
+      "arguments": {
+        "data": {
+          "from_node": "mergecubes5"
+        },
+        "process": {
+          "process_graph": {
+            "eq9": {
+              "process_id": "eq",
+              "arguments": {
+                "x": {
+                  "from_parameter": "x"
+                },
+                "y": 0
+              },
+              "result": true
+            }
+          }
+        }
+      }
+    },
+    "mask8": {
+      "process_id": "mask",
+      "arguments": {
+        "data": {
+          "from_node": "mask7"
+        },
+        "mask": {
+          "from_node": "apply20"
+        }
+      }
+    },
+    "renamelabels7": {
+      "process_id": "rename_labels",
+      "arguments": {
+        "data": {
+          "from_node": "mask8"
+        },
+        "dimension": "bands",
+        "target": [
+          "flat_vh_mean"
+        ]
+      }
+    },
+    "mergecubes12": {
+      "process_id": "merge_cubes",
+      "arguments": {
+        "cube1": {
+          "from_node": "mergecubes11"
+        },
+        "cube2": {
+          "from_node": "renamelabels7"
+        }
+      }
+    },
+    "apply21": {
+      "process_id": "apply",
+      "arguments": {
+        "data": {
+          "from_node": "mergecubes7"
+        },
+        "process": {
+          "process_graph": {
+            "eq10": {
+              "process_id": "eq",
+              "arguments": {
+                "x": {
+                  "from_parameter": "x"
+                },
+                "y": 0
+              },
+              "result": true
+            }
+          }
+        }
+      }
+    },
+    "mask9": {
+      "process_id": "mask",
+      "arguments": {
+        "data": {
+          "from_node": "mask7"
+        },
+        "mask": {
+          "from_node": "apply21"
+        }
+      }
+    },
+    "renamelabels8": {
+      "process_id": "rename_labels",
+      "arguments": {
+        "data": {
+          "from_node": "mask9"
+        },
+        "dimension": "bands",
+        "target": [
+          "low_vh_mean"
+        ]
+      }
+    },
+    "mergecubes13": {
+      "process_id": "merge_cubes",
+      "arguments": {
+        "cube1": {
+          "from_node": "mergecubes12"
+        },
+        "cube2": {
+          "from_node": "renamelabels8"
+        }
+      }
+    },
+    "apply22": {
+      "process_id": "apply",
+      "arguments": {
+        "data": {
+          "from_node": "mergecubes10"
+        },
+        "process": {
+          "process_graph": {
+            "eq11": {
+              "process_id": "eq",
+              "arguments": {
+                "x": {
+                  "from_parameter": "x"
+                },
+                "y": 0
+              },
+              "result": true
+            }
+          }
+        }
+      }
+    },
+    "mask10": {
+      "process_id": "mask",
+      "arguments": {
+        "data": {
+          "from_node": "mask7"
+        },
+        "mask": {
+          "from_node": "apply22"
+        }
+      }
+    },
+    "renamelabels9": {
+      "process_id": "rename_labels",
+      "arguments": {
+        "data": {
+          "from_node": "mask10"
+        },
+        "dimension": "bands",
+        "target": [
+          "high_vh_mean"
+        ]
+      }
+    },
+    "mergecubes14": {
+      "process_id": "merge_cubes",
+      "arguments": {
+        "cube1": {
+          "from_node": "mergecubes13"
+        },
+        "cube2": {
+          "from_node": "renamelabels9"
+        }
+      }
+    },
+    "aggregatespatial1": {
+      "process_id": "aggregate_spatial",
+      "arguments": {
+        "data": {
+          "from_node": "mergecubes14"
+        },
+        "geometries": {
+          "from_parameter": "spatial_extent"
+        },
+        "reducer": {
+          "process_graph": {
+            "mean2": {
+              "process_id": "mean",
+              "arguments": {
+                "data": {
+                  "from_parameter": "data"
+                }
+              },
+              "result": true
+            }
+          }
+        }
+      }
+    },
+    "vectortoraster1": {
+      "process_id": "vector_to_raster",
+      "arguments": {
+        "data": {
+          "from_node": "aggregatespatial1"
+        },
+        "target": {
+          "from_node": "renamelabels2"
+        }
+      }
+    },
+    "apply23": {
+      "process_id": "apply",
+      "arguments": {
+        "data": {
+          "from_node": "renamelabels2"
+        },
+        "process": {
+          "process_graph": {
+            "gt4": {
+              "process_id": "gt",
+              "arguments": {
+                "x": {
+                  "from_parameter": "x"
+                },
+                "y": 0
+              }
+            },
+            "if6": {
+              "process_id": "if",
+              "arguments": {
+                "accept": 1,
+                "reject": 0,
+                "value": {
+                  "from_node": "gt4"
+                }
+              }
+            },
+            "isnan4": {
+              "process_id": "is_nan",
+              "arguments": {
+                "x": {
+                  "from_parameter": "x"
+                }
+              }
+            },
+            "if7": {
+              "process_id": "if",
+              "arguments": {
+                "accept": 0,
+                "reject": {
+                  "from_node": "if6"
+                },
+                "value": {
+                  "from_node": "isnan4"
+                }
+              }
+            },
+            "eq12": {
+              "process_id": "eq",
+              "arguments": {
+                "x": {
+                  "from_node": "if7"
+                },
+                "y": 0
+              },
+              "result": true
+            }
+          }
+        }
+      }
+    },
+    "mask11": {
+      "process_id": "mask",
+      "arguments": {
+        "data": {
+          "from_node": "vectortoraster1"
+        },
+        "mask": {
+          "from_node": "apply23"
+        }
+      }
+    },
+    "mergecubes15": {
+      "process_id": "merge_cubes",
+      "arguments": {
+        "cube1": {
+          "from_node": "mask11"
+        },
+        "cube2": {
+          "from_node": "renamelabels2"
+        }
+      }
+    },
+    "mergecubes16": {
+      "process_id": "merge_cubes",
+      "arguments": {
+        "cube1": {
+          "from_node": "mergecubes15"
+        },
+        "cube2": {
+          "from_node": "mask2"
+        }
+      }
+    },
+    "applyneighborhood2": {
+      "process_id": "apply_neighborhood",
+      "arguments": {
+        "data": {
+          "from_node": "mergecubes16"
+        },
+        "overlap": [
+          {
+            "dimension": "x",
+            "value": 0,
+            "unit": "px"
+          },
+          {
+            "dimension": "y",
+            "value": 0,
+            "unit": "px"
+          }
+        ],
+        "process": {
+          "process_graph": {
+            "runudf2": {
+              "process_id": "run_udf",
+              "arguments": {
+                "context": {
+                  "attenuation": 0.5
+                },
+                "data": {
+                  "from_parameter": "data"
+                },
+                "runtime": "Python",
+                "udf": "\"\"\"\nSAR VH calibration based on LIA classes for openEO/CDSE.\n\nInputs:\n    - Datacube containing VH and LIA bands\n    - Mean LIA values for flat, low and high LIA classes\n    - Mean VH values for flat, low and high LIA classes\n    - Correction attenuation factor\n\nOutput: single-band datacube containing the calibrated VH.\n\"\"\"\nimport openeo\nimport numpy as np\nimport xarray as xr\nfrom openeo.udf import XarrayDataCube\n\n\ndef apply_datacube(cube: XarrayDataCube, context: dict) -> XarrayDataCube:\n    arr = cube.get_array()\n\n    attenuation = float(context.get(\"attenuation\", 1.0))\n\n    def band(name):\n        return np.asarray(\n            arr.sel(bands=name).values,\n            dtype=np.float64\n        )\n\n    vh = band(\"VH\")\n    lia = band(\"LIA\")\n\n    flat_lia = band(\"flat_lia_mean\")\n    low_lia = band(\"low_lia_mean\")\n    high_lia = band(\"high_lia_mean\")\n\n    flat_vh = band(\"flat_vh_mean\")\n    low_vh = band(\"low_vh_mean\")\n    high_vh = band(\"high_vh_mean\")\n\n    valid_vh = np.isfinite(vh) & (vh > 0)\n    valid_lia = np.isfinite(lia) & (lia >= 0)\n\n    # --------------------------------------------------\n    # Valid global statistics\n    # --------------------------------------------------\n\n    valid_stats = (\n        np.isfinite(flat_lia) &\n        np.isfinite(low_lia) &\n        np.isfinite(high_lia) &\n        np.isfinite(flat_vh) &\n        np.isfinite(low_vh) &\n        np.isfinite(high_vh) &\n        (flat_vh > 0) &\n        (low_vh > 0) &\n        (high_vh > 0)\n    )\n\n    with np.errstate(divide=\"ignore\", invalid=\"ignore\", over=\"ignore\"):\n        vh_ref_db = 10.0 * np.log10(flat_vh)\n        vh_low_db = 10.0 * np.log10(low_vh)\n        vh_high_db = 10.0 * np.log10(high_vh)\n\n        corr_low = -(vh_low_db - vh_ref_db) * attenuation\n        corr_high = -(vh_high_db - vh_ref_db) * attenuation\n\n        d1 = low_lia - flat_lia\n        d2 = high_lia - flat_lia\n\n        det = d1 * d1 * d2 - d2 * d2 * d1\n\n        valid_stats &= np.isfinite(det) & (np.abs(det) > 1e-12)\n\n        a = (corr_low * d2 - corr_high * d1) / det\n        b = (corr_high * d1 * d1 - corr_low * d2 * d2) / det\n\n        # --------------------------------------------------\n        # Bilateral quadratic correction\n        # --------------------------------------------------\n\n        delta = np.abs(lia) - flat_lia\n        correction_db = a * delta**2 + b * delta\n\n        # --------------------------------------------------\n        # Invalid LIA: no correction\n        # --------------------------------------------------\n\n        correction_db = np.where(\n            valid_lia,\n            correction_db,\n            0.0\n        )\n\n        # --------------------------------------------------\n        # Invalid global statistics: no correction\n        # --------------------------------------------------\n\n        correction_db = np.where(\n            valid_stats & np.isfinite(correction_db),\n            correction_db,\n            0.0\n        )\n\n        corrected = vh * np.power(\n            10.0,\n            correction_db / 10.0\n        )\n\n    # --------------------------------------------------\n    # Restore nodata\n    # --------------------------------------------------\n\n    corrected = np.where(\n        valid_vh & np.isfinite(corrected),\n        corrected,\n        np.nan\n    ).astype(np.float32)\n\n    template = arr.sel(bands=\"VH\", drop=True)\n\n    result = xr.DataArray(\n        corrected[np.newaxis, ...],\n        dims=(\"bands\",) + template.dims,\n        coords={\n            \"bands\": [\"VH_corrected\"],\n            **{\n                d: template.coords[d]\n                for d in template.dims\n                if d in template.coords\n            }\n        }\n    )\n\n    return XarrayDataCube(result)\n"
+              },
+              "result": true
+            }
+          }
+        },
+        "size": [
+          {
+            "dimension": "x",
+            "value": 256,
+            "unit": "px"
+          },
+          {
+            "dimension": "y",
+            "value": 256,
+            "unit": "px"
+          }
+        ]
+      }
+    },
+    "renamelabels10": {
+      "process_id": "rename_labels",
+      "arguments": {
+        "data": {
+          "from_node": "applyneighborhood2"
+        },
+        "dimension": "bands",
+        "target": [
+          "VH_corrected"
+        ]
+      }
+    },
+    "if8": {
+      "process_id": "if",
+      "arguments": {
+        "accept": {
+          "from_node": "renamelabels10"
+        },
+        "reject": {
+          "from_node": "renamelabels2"
+        },
+        "value": {
+          "from_parameter": "apply_lia_calibration"
+        }
+      }
+    },
+    "renamelabels11": {
+      "process_id": "rename_labels",
+      "arguments": {
+        "data": {
+          "from_node": "if8"
+        },
+        "dimension": "bands",
+        "target": [
+          "VH"
+        ]
+      }
+    },
+    "apply24": {
+      "process_id": "apply",
+      "arguments": {
+        "data": {
+          "from_node": "renamelabels2"
+        },
+        "process": {
+          "process_graph": {
+            "gt5": {
+              "process_id": "gt",
+              "arguments": {
+                "x": {
+                  "from_parameter": "x"
+                },
+                "y": 0
+              }
+            },
+            "if9": {
+              "process_id": "if",
+              "arguments": {
+                "accept": 1,
+                "reject": 0,
+                "value": {
+                  "from_node": "gt5"
+                }
+              }
+            },
+            "isnan5": {
+              "process_id": "is_nan",
+              "arguments": {
+                "x": {
+                  "from_parameter": "x"
+                }
+              }
+            },
+            "if10": {
+              "process_id": "if",
+              "arguments": {
+                "accept": 0,
+                "reject": {
+                  "from_node": "if9"
+                },
+                "value": {
+                  "from_node": "isnan5"
+                }
+              },
+              "result": true
+            }
+          }
+        }
+      }
+    },
+    "apply25": {
+      "process_id": "apply",
+      "arguments": {
+        "data": {
+          "from_node": "mask1"
+        },
+        "process": {
+          "process_graph": {
+            "lt1": {
+              "process_id": "lt",
+              "arguments": {
+                "x": {
+                  "from_parameter": "x"
+                },
+                "y": 20.0
+              }
+            },
+            "gt6": {
+              "process_id": "gt",
+              "arguments": {
+                "x": {
+                  "from_parameter": "x"
+                },
+                "y": 70.0
+              }
+            },
+            "or1": {
+              "process_id": "or",
+              "arguments": {
+                "x": {
+                  "from_node": "lt1"
+                },
+                "y": {
+                  "from_node": "gt6"
+                }
+              }
+            },
+            "if11": {
+              "process_id": "if",
+              "arguments": {
+                "accept": 0,
+                "reject": 1,
+                "value": {
+                  "from_node": "or1"
+                }
+              }
+            },
+            "isnodata1": {
+              "process_id": "is_nodata",
+              "arguments": {
+                "x": {
+                  "from_parameter": "x"
+                }
+              }
+            },
+            "if12": {
+              "process_id": "if",
+              "arguments": {
+                "accept": 0,
+                "reject": {
+                  "from_node": "if11"
+                },
+                "value": {
+                  "from_node": "isnodata1"
+                }
+              },
+              "result": true
+            }
+          }
+        }
+      }
+    },
+    "if13": {
+      "process_id": "if",
+      "arguments": {
+        "accept": {
+          "from_node": "apply25"
+        },
+        "reject": {
+          "from_node": "apply24"
+        },
+        "value": {
+          "from_parameter": "apply_lia_mask"
+        }
+      }
+    },
+    "if14": {
+      "process_id": "if",
+      "arguments": {
+        "accept": {
+          "from_node": "apply24"
+        },
+        "reject": {
+          "from_node": "if13"
+        },
+        "value": {
+          "from_parameter": "apply_lia_calibration"
+        }
+      }
+    },
+    "renamelabels12": {
+      "process_id": "rename_labels",
+      "arguments": {
+        "data": {
+          "from_node": "if14"
+        },
+        "dimension": "bands",
+        "target": [
+          "valid_mask"
+        ]
+      }
+    },
+    "mergecubes17": {
+      "process_id": "merge_cubes",
+      "arguments": {
+        "cube1": {
+          "from_node": "renamelabels11"
+        },
+        "cube2": {
+          "from_node": "renamelabels12"
+        }
+      }
+    },
+    "applyneighborhood3": {
+      "process_id": "apply_neighborhood",
+      "arguments": {
+        "data": {
+          "from_node": "mergecubes17"
+        },
+        "overlap": [
+          {
+            "dimension": "x",
+            "value": 1,
+            "unit": "px"
+          },
+          {
+            "dimension": "y",
+            "value": 1,
+            "unit": "px"
+          }
+        ],
+        "process": {
+          "process_graph": {
+            "runudf3": {
+              "process_id": "run_udf",
+              "arguments": {
+                "data": {
+                  "from_parameter": "data"
+                },
+                "runtime": "Python",
+                "udf": "\"\"\"\n3x3 masked VH smoothing filter UDF for openEO/CDSE.\n\nInputs:\n    - Datacube containing VH and validity mask bands\n\nOutput: same bands and dimensions, with smoothed VH\nvalues converted to dB and unchanged validity mask.\n\"\"\"\nimport openeo\nimport numpy as np\nfrom scipy.ndimage import convolve\nfrom openeo.udf import XarrayDataCube\n\n\ndef apply_datacube(cube: XarrayDataCube, context: dict) -> XarrayDataCube:\n\n    arr = cube.get_array()\n\n    vh_da = arr.sel(bands=\"VH\")\n    mask_da = arr.sel(bands=\"valid_mask\")\n\n    vh = vh_da.values.astype(np.float64)\n    mask = mask_da.values.astype(np.float64)\n\n    valid = (\n        np.isfinite(vh)\n        & (vh > 0)\n        & np.isfinite(mask)\n        & (mask == 1)\n    )\n\n    kernel = np.ones(\n        (1,) * (vh.ndim - 2) + (3, 3),\n        dtype=np.float64\n    )\n\n    numerator = convolve(\n        np.where(valid, vh, 0.0),\n        kernel,\n        mode=\"constant\",\n        cval=0.0\n    )\n\n    denominator = convolve(\n        valid.astype(np.float64),\n        kernel,\n        mode=\"constant\",\n        cval=0.0\n    )\n\n    smooth = np.full(vh.shape, np.nan, dtype=np.float64)\n\n    np.divide(\n        numerator,\n        denominator,\n        out=smooth,\n        where=denominator > 0\n    )\n\n    smooth[~valid] = np.nan\n\n    with np.errstate(divide=\"ignore\", invalid=\"ignore\"):\n        smooth_db = np.where(\n            np.isfinite(smooth) & (smooth > 0),\n            10.0 * np.log10(np.maximum(smooth, 1e-6)),\n            np.nan\n        )\n\n    smooth_db = np.where(\n        valid,\n        smooth_db,\n        np.nan\n    )\n\n    # Keep original bands and dimensions\n    result = arr.copy(deep=True)\n    result.loc[{\"bands\": \"VH\"}] = smooth_db.astype(np.float32)\n\n    return XarrayDataCube(result)\n"
+              },
+              "result": true
+            }
+          }
+        },
+        "size": [
+          {
+            "dimension": "x",
+            "value": 256,
+            "unit": "px"
+          },
+          {
+            "dimension": "y",
+            "value": 256,
+            "unit": "px"
+          }
+        ]
+      }
+    },
+    "filterbands1": {
+      "process_id": "filter_bands",
+      "arguments": {
+        "bands": [
+          "VH"
+        ],
+        "data": {
+          "from_node": "applyneighborhood3"
+        }
+      }
+    },
+    "renamelabels13": {
+      "process_id": "rename_labels",
+      "arguments": {
+        "data": {
+          "from_node": "filterbands1"
+        },
+        "dimension": "bands",
+        "target": [
+          "VH_dB"
+        ]
+      }
+    },
+    "loadstac3": {
+      "process_id": "load_stac",
+      "arguments": {
+        "bands": [
+          "h"
+        ],
+        "spatial_extent": {
+          "from_parameter": "spatial_extent"
+        },
+        "url": {
+          "from_parameter": "chm_url"
+        }
+      }
+    },
+    "reducedimension4": {
+      "process_id": "reduce_dimension",
+      "arguments": {
+        "data": {
+          "from_node": "loadstac3"
+        },
+        "dimension": "t",
+        "reducer": {
+          "process_graph": {
+            "first1": {
+              "process_id": "first",
+              "arguments": {
+                "data": {
+                  "from_parameter": "data"
+                }
+              },
+              "result": true
+            }
+          }
+        }
+      }
+    },
+    "resamplecubespatial4": {
+      "process_id": "resample_cube_spatial",
+      "arguments": {
+        "data": {
+          "from_node": "reducedimension4"
+        },
+        "method": "bilinear",
+        "target": {
+          "from_node": "renamelabels2"
+        }
+      }
+    },
+    "renamelabels14": {
+      "process_id": "rename_labels",
+      "arguments": {
+        "data": {
+          "from_node": "resamplecubespatial4"
+        },
+        "dimension": "bands",
+        "target": [
+          "CHM"
+        ]
+      }
+    },
+    "apply26": {
+      "process_id": "apply",
+      "arguments": {
+        "data": {
+          "from_node": "renamelabels2"
+        },
+        "process": {
+          "process_graph": {
+            "gt7": {
+              "process_id": "gt",
+              "arguments": {
+                "x": {
+                  "from_parameter": "x"
+                },
+                "y": 0
+              }
+            },
+            "if15": {
+              "process_id": "if",
+              "arguments": {
+                "accept": 1,
+                "reject": 0,
+                "value": {
+                  "from_node": "gt7"
+                }
+              }
+            },
+            "isnan6": {
+              "process_id": "is_nan",
+              "arguments": {
+                "x": {
+                  "from_parameter": "x"
+                }
+              }
+            },
+            "if16": {
+              "process_id": "if",
+              "arguments": {
+                "accept": 0,
+                "reject": {
+                  "from_node": "if15"
+                },
+                "value": {
+                  "from_node": "isnan6"
+                }
+              }
+            },
+            "eq13": {
+              "process_id": "eq",
+              "arguments": {
+                "x": {
+                  "from_node": "if16"
+                },
+                "y": 0
+              },
+              "result": true
+            }
+          }
+        }
+      }
+    },
+    "mask12": {
+      "process_id": "mask",
+      "arguments": {
+        "data": {
+          "from_node": "renamelabels14"
+        },
+        "mask": {
+          "from_node": "apply26"
+        }
+      }
+    },
+    "apply27": {
+      "process_id": "apply",
+      "arguments": {
+        "data": {
+          "from_node": "renamelabels2"
+        },
+        "process": {
+          "process_graph": {
+            "multiply1": {
+              "process_id": "multiply",
+              "arguments": {
+                "x": {
+                  "from_parameter": "x"
+                },
+                "y": 0.0
+              },
+              "result": true
+            }
+          }
+        }
+      }
+    },
+    "renamelabels15": {
+      "process_id": "rename_labels",
+      "arguments": {
+        "data": {
+          "from_node": "apply27"
+        },
+        "dimension": "bands",
+        "target": [
+          "CHM"
+        ]
+      }
+    },
+    "isnodata2": {
+      "process_id": "is_nodata",
+      "arguments": {
+        "x": {
+          "from_parameter": "chm_url"
+        }
+      }
+    },
+    "not3": {
+      "process_id": "not",
+      "arguments": {
+        "x": {
+          "from_node": "isnodata2"
+        }
+      }
+    },
+    "if17": {
+      "process_id": "if",
+      "arguments": {
+        "accept": {
+          "from_node": "mask12"
+        },
+        "reject": {
+          "from_node": "renamelabels15"
+        },
+        "value": {
+          "from_node": "not3"
+        }
+      }
+    },
+    "mergecubes18": {
+      "process_id": "merge_cubes",
+      "arguments": {
+        "cube1": {
+          "from_node": "renamelabels13"
+        },
+        "cube2": {
+          "from_node": "if17"
+        }
+      }
+    },
+    "applyneighborhood4": {
+      "process_id": "apply_neighborhood",
+      "arguments": {
+        "data": {
+          "from_node": "mergecubes18"
+        },
+        "overlap": [
+          {
+            "dimension": "x",
+            "value": 0,
+            "unit": "px"
+          },
+          {
+            "dimension": "y",
+            "value": 0,
+            "unit": "px"
+          }
+        ],
+        "process": {
+          "process_graph": {
+            "runudf4": {
+              "process_id": "run_udf",
+              "arguments": {
+                "context": {
+                  "bet_a": -0.001214,
+                  "bet_b": -0.007929,
+                  "sigmaveg": -9.0,
+                  "sigmagr": -23.0,
+                  "ah_param": 0.545454,
+                  "bh_param": -23.0,
+                  "chm_url": {
+                    "from_parameter": "chm_url"
+                  }
+                },
+                "data": {
+                  "from_parameter": "data"
+                },
+                "runtime": "Python",
+                "udf": "\"\"\"\nWater Cloud Model UDF for openEO/CDSE.\n\nInputs:\n    - Datacube containing VH in dB and CHM\n    - WCM coefficients\n    - CHM correction coefficients\n    - Optional CHM URL\n\nOutput: same bands and dimensions, with AGB values\nstored in the VH_dB band.\n\"\"\"\nimport numpy as np\nfrom openeo.udf import XarrayDataCube\n\n\ndef apply_datacube(\n    cube: XarrayDataCube,\n    context: dict\n) -> XarrayDataCube:\n\n    arr = cube.get_array()\n\n    bet_a = float(context[\"bet_a\"])\n    bet_b = float(context[\"bet_b\"])\n    sigmaveg = float(context[\"sigmaveg\"])\n    sigmagr = float(context[\"sigmagr\"])\n\n    sigma_db = arr.sel(bands=\"VH_dB\").values.astype(np.float64)\n\n    # --------------------------------------------------\n    # Original WCM inversion\n    # --------------------------------------------------\n\n    bet = bet_a * sigma_db + bet_b\n    ratio = (sigmaveg - sigma_db) / (sigmaveg - sigmagr)\n\n    with np.errstate(divide=\"ignore\", invalid=\"ignore\", over=\"ignore\"):\n        agb = np.where(\n            (ratio > 0) & (bet != 0),\n            (-1.0 / bet) * np.log(ratio),\n            np.nan\n        )\n\n    agb = np.where(\n        np.isfinite(agb),\n        agb,\n        np.nan\n    ).astype(np.float32)\n\n    # --------------------------------------------------\n    # Optional CHM correction\n    # --------------------------------------------------\n\n    if context.get(\"chm_url\") is not None:\n\n        ah_param = float(context[\"ah_param\"])\n        bh_param = float(context[\"bh_param\"])\n\n        chm = arr.sel(bands=\"CHM\").values.astype(np.float64)\n\n        chm_idl = np.where(\n            (chm <= 0) | np.isnan(chm),\n            1.0,\n            chm\n        )\n\n        mask_correction = (\n            (chm_idl < 18.0)\n            & (sigma_db > -14.0)\n            & (sigma_db < -11.0)\n            & (~np.isnan(sigma_db))\n        )\n\n        if np.any(mask_correction):\n\n            sh = (\n                ah_param * chm_idl[mask_correction]\n                + bh_param\n            )\n\n            bt = bet_a * sh + bet_b\n\n            ratio_h = (\n                (sigmaveg - sh)\n                / (sigmaveg - sigmagr)\n            )\n\n            with np.errstate(\n                divide=\"ignore\",\n                invalid=\"ignore\",\n                over=\"ignore\"\n            ):\n                agb[mask_correction] = np.where(\n                    (ratio_h > 0) & (bt != 0),\n                    (-1.0 / bt) * np.log(ratio_h),\n                    np.nan\n                )\n\n        agb[(chm < 1.0) | np.isnan(chm)] = 0.0\n\n    # --------------------------------------------------\n    # Preserve bands and dimensions\n    # --------------------------------------------------\n\n    result = arr.astype(np.float32).copy(deep=True)\n    result.loc[{\"bands\": \"VH_dB\"}] = agb\n\n    return XarrayDataCube(result)"
+              },
+              "result": true
+            }
+          }
+        },
+        "size": [
+          {
+            "dimension": "x",
+            "value": 256,
+            "unit": "px"
+          },
+          {
+            "dimension": "y",
+            "value": 256,
+            "unit": "px"
+          }
+        ]
+      }
+    },
+    "filterbands2": {
+      "process_id": "filter_bands",
+      "arguments": {
+        "bands": [
+          "VH_dB"
+        ],
+        "data": {
+          "from_node": "applyneighborhood4"
+        }
+      }
+    },
+    "renamelabels16": {
+      "process_id": "rename_labels",
+      "arguments": {
+        "data": {
+          "from_node": "filterbands2"
+        },
+        "dimension": "bands",
+        "target": [
+          "AGB"
+        ]
+      }
+    },
+    "apply28": {
+      "process_id": "apply",
+      "arguments": {
+        "data": {
+          "from_node": "renamelabels16"
+        },
+        "process": {
+          "process_graph": {
+            "isnan7": {
+              "process_id": "is_nan",
+              "arguments": {
+                "x": {
+                  "from_parameter": "x"
+                }
+              }
+            },
+            "if18": {
+              "process_id": "if",
+              "arguments": {
+                "accept": 0.0,
+                "reject": {
+                  "from_parameter": "x"
+                },
+                "value": {
+                  "from_node": "isnan7"
+                }
+              }
+            },
+            "clip1": {
+              "process_id": "clip",
+              "arguments": {
+                "max": 600.0,
+                "min": 0.0,
+                "x": {
+                  "from_node": "if18"
+                }
+              },
+              "result": true
+            }
+          }
+        }
+      }
+    },
+    "applykernel3": {
+      "process_id": "apply_kernel",
+      "arguments": {
+        "border": 0,
+        "data": {
+          "from_node": "apply28"
+        },
+        "factor": 1.0,
+        "kernel": [
+          [
+            0.04,
+            0.04,
+            0.04,
+            0.04,
+            0.04
+          ],
+          [
+            0.04,
+            0.04,
+            0.04,
+            0.04,
+            0.04
+          ],
+          [
+            0.04,
+            0.04,
+            0.04,
+            0.04,
+            0.04
+          ],
+          [
+            0.04,
+            0.04,
+            0.04,
+            0.04,
+            0.04
+          ],
+          [
+            0.04,
+            0.04,
+            0.04,
+            0.04,
+            0.04
+          ]
+        ],
+        "replace_invalid": 0.0
+      }
+    },
+    "apply29": {
+      "process_id": "apply",
+      "arguments": {
+        "data": {
+          "from_node": "renamelabels2"
+        },
+        "process": {
+          "process_graph": {
+            "gt8": {
+              "process_id": "gt",
+              "arguments": {
+                "x": {
+                  "from_parameter": "x"
+                },
+                "y": 0
+              }
+            },
+            "if19": {
+              "process_id": "if",
+              "arguments": {
+                "accept": 1,
+                "reject": 0,
+                "value": {
+                  "from_node": "gt8"
+                }
+              }
+            },
+            "isnan8": {
+              "process_id": "is_nan",
+              "arguments": {
+                "x": {
+                  "from_parameter": "x"
+                }
+              }
+            },
+            "if20": {
+              "process_id": "if",
+              "arguments": {
+                "accept": 0,
+                "reject": {
+                  "from_node": "if19"
+                },
+                "value": {
+                  "from_node": "isnan8"
+                }
+              }
+            },
+            "eq14": {
+              "process_id": "eq",
+              "arguments": {
+                "x": {
+                  "from_node": "if20"
+                },
+                "y": 0
+              },
+              "result": true
+            }
+          }
+        }
+      }
+    },
+    "mask13": {
+      "process_id": "mask",
+      "arguments": {
+        "data": {
+          "from_node": "applykernel3"
+        },
+        "mask": {
+          "from_node": "apply29"
+        }
+      },
+      "result": true
+    }
+  }
+}
